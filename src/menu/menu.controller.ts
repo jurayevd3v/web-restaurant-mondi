@@ -1,26 +1,23 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Param,
+  Controller,
   Delete,
-  UseGuards,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
   Put,
-  UseInterceptors,
-  UploadedFile,
   Query,
+  UploadedFile,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../decorators/roles-auth-decorator';
-import { RolesGuard } from '../guards/roles.guard';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { ImageValidationPipe } from 'src/pipes/image-validation.pipe';
-import { MenuService } from './menu.service';
+import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { toPage } from '../common/pagination';
+import { Auth } from '../decorators/auth.decorator';
+import { ImageUpload } from '../files/image-upload';
 import { MenuCreateDto } from './dto/menu-create.dto';
-import { Menu } from './models/menu.model';
 import { MenuUpdateDto } from './dto/menu-update.dto';
-import { Express } from 'express';
+import { MenuService } from './menu.service';
+import { Menu } from './models/menu.model';
 
 @ApiTags('Menu')
 @Controller('menu')
@@ -28,14 +25,13 @@ export class MenuController {
   constructor(private readonly service: MenuService) {}
 
   @ApiOperation({ summary: 'Menu create' })
-  @ApiBearerAuth()
-  @Roles('ADMIN')
-  @UseGuards(RolesGuard)
+  @ApiConsumes('multipart/form-data')
+  @Auth()
   @Post()
-  @UseInterceptors(FileInterceptor('image'))
+  @ImageUpload()
   async create(
     @Body() createDto: MenuCreateDto,
-    @UploadedFile(new ImageValidationPipe()) image: Express.Multer.File,
+    @UploadedFile() image: Express.Multer.File,
   ) {
     return this.service.create(createDto, image);
   }
@@ -48,36 +44,36 @@ export class MenuController {
 
   @ApiOperation({ summary: 'Paginate menu' })
   @Get(':category_id/page')
-  paginate(@Param('category_id') category_id: string, @Query('page') page: number) {
-    return this.service.paginate(category_id, page);
+  paginate(
+    @Param('category_id', ParseIntPipe) category_id: number,
+    @Query('page') page: string,
+  ) {
+    return this.service.paginate(category_id, toPage(page));
   }
 
   @ApiOperation({ summary: 'Menu view by ID' })
   @Get(':id')
-  async getOne(@Param('id') id: string): Promise<Menu> {
-    return this.service.getOne(+id);
+  async getOne(@Param('id', ParseIntPipe) id: number): Promise<Menu> {
+    return this.service.getOne(id);
   }
 
   @ApiOperation({ summary: 'Menu delete by ID' })
-  @ApiBearerAuth()
-  @Roles('ADMIN')
-  @UseGuards(RolesGuard)
+  @Auth()
   @Delete(':id')
-  async delOne(@Param('id') id: string) {
-    return this.service.delOne(+id);
+  async delOne(@Param('id', ParseIntPipe) id: number) {
+    return this.service.delOne(id);
   }
 
   @ApiOperation({ summary: 'Menu update by ID' })
-  @ApiBearerAuth()
-  @Roles('ADMIN')
-  @UseGuards(RolesGuard)
+  @ApiConsumes('multipart/form-data')
+  @Auth()
   @Put(':id')
-  @UseInterceptors(FileInterceptor('image'))
+  @ImageUpload()
   async update(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: MenuUpdateDto,
-    @UploadedFile(new ImageValidationPipe()) image: Express.Multer.File,
+    @UploadedFile() image: Express.Multer.File,
   ) {
-    return this.service.update(+id, updateDto, image);
+    return this.service.update(id, updateDto, image);
   }
 }

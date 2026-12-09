@@ -6,7 +6,7 @@ import {
   Model,
   Table,
 } from 'sequelize-typescript';
-import { Employee } from 'src/employee/models/employee.model';
+import { Employee } from '../../employee/models/employee.model';
 
 interface CommentAttr {
   target_type: 'restaurant' | 'employee';

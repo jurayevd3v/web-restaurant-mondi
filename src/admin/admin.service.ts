@@ -1,309 +1,316 @@
 import {
   BadRequestException,
-  ForbiddenException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/sequelize';
-import { Response } from 'express';
 import * as bcrypt from 'bcrypt';
-import { Admin } from './models/admin.model';
+import { createHash, randomUUID } from 'crypto';
+import { CookieOptions, Request, Response } from 'express';
+import { Op } from 'sequelize';
+import { Background } from '../background/models/background.model';
+import { Category } from '../category/models/category.model';
+import { sortWithZeroAtEnd } from '../common/pagination';
+import { AccessPayload } from '../guards/jwt-auth.guard';
 import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
-import { Background } from 'src/background/models/background.model';
-import { Category } from 'src/category/models/category.model';
+import { Admin } from './models/admin.model';
 
-const BCRYPT_ROUNDS = 10;
-const REFRESH_COOKIE_MAX_AGE = 15 * 24 * 60 * 60 * 1000; // 15 kun
+const BCRYPT_ROUNDS = 12;
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
+const COOKIE_NAME = 'refresh_token';
+/** Mavjud bo'lmagan login uchun ham bcrypt ishlaydi — javob vaqti orqali loginni aniqlab bo'lmaydi. */
+const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing', BCRYPT_ROUNDS);
+
+interface RefreshPayload {
+  id: number;
+  jti: string;
+  type: 'refresh';
+}
+
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 @Injectable()
 export class AdminService {
   private readonly logger = new Logger('AdminAuth');
 
   constructor(
-    @InjectModel(Admin) private repo: typeof Admin,
-    @InjectModel(Background) private BackgroundRepo: typeof Background,
-    @InjectModel(Category) private CategoryRepo: typeof Category,
-    private readonly jwtService: JwtService,
+    @InjectModel(Admin) private readonly repo: typeof Admin,
+    @InjectModel(Background) private readonly backgroundRepo: typeof Background,
+    @InjectModel(Category) private readonly categoryRepo: typeof Category,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
   ) {}
 
-  async create(createDto: AdminCreateDto, res: Response, ip: string) {
-    const user = await this.repo.findOne({ where: { phone: createDto.phone } });
-    if (user) {
-      this.logger.warn(
-        `Admin CREATE FAILED (phone exists) - phone: ${createDto.phone} - ip: ${ip}`,
-      );
-      throw new BadRequestException('Phone number already exists!');
+  async create(dto: AdminCreateDto, req: Request) {
+    if (await this.repo.findOne({ where: { phone: dto.phone } })) {
+      throw new ConflictException('Bunday login allaqachon mavjud');
     }
-
-    const hashed_password = await bcrypt.hash(
-      createDto.password,
-      BCRYPT_ROUNDS,
-    );
-
-    const newAdmin = {
-      ...createDto,
-      hashed_password,
+    const admin = await this.repo.create({
+      name: dto.name,
+      phone: dto.phone,
+      hashed_password: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
       role: 'ADMIN',
-    };
-
-    const newConfirmAdmin = await this.repo.create({ ...newAdmin });
-
-    const tokens = await this.getTokens(newConfirmAdmin);
-    const hashed_refresh_token = await bcrypt.hash(
-      tokens.refresh_token,
-      BCRYPT_ROUNDS,
+    });
+    this.logger.warn(
+      `Admin yaratildi: id=${admin.id} login=${admin.phone} ip=${req.ip}`,
     );
-
-    const updatedAdmin = await this.repo.update(
-      { hashed_refresh_token },
-      { where: { id: newConfirmAdmin.id }, returning: true },
-    );
-
-    this.setRefreshCookie(res, tokens.refresh_token);
-
-    this.logger.log(
-      `Admin CREATED - id: ${newConfirmAdmin.id} - phone: ${createDto.phone} - role: ADMIN - ip: ${ip}`,
-    );
-
-    return {
-      message: 'Admin created',
-      admin: updatedAdmin[1][0],
-      tokens,
-    };
+    return { message: 'Admin created', admin };
   }
 
-  async login(loginDto: AdminLoginDto, res: Response, ip: string) {
-    const { phone, password } = loginDto;
-    const admin = await this.repo.findOne({ where: { phone } });
+  async login(dto: AdminLoginDto, req: Request, res: Response) {
+    const admin = await this.repo.findOne({ where: { phone: dto.phone } });
 
-    if (!admin) {
-      this.logger.warn(
-        `Login FAILED (no such admin) - phone: ${phone} - ip: ${ip}`,
+    if (admin?.locked_until && admin.locked_until > new Date()) {
+      const minutes = Math.ceil(
+        (admin.locked_until.getTime() - Date.now()) / 60000,
       );
-      throw new UnauthorizedException('Admin not created');
-    }
-
-    const isMatchPass = await bcrypt.compare(password, admin.hashed_password);
-    if (!isMatchPass) {
-      this.logger.warn(
-        `Login FAILED (wrong password) - id: ${admin.id} - phone: ${phone} - ip: ${ip}`,
+      throw new HttpException(
+        `Juda ko'p noto'g'ri urinish. ${minutes} daqiqadan so'ng qayta urinib ko'ring.`,
+        HttpStatus.TOO_MANY_REQUESTS,
       );
-      throw new UnauthorizedException('Password error');
     }
 
-    const tokens = await this.getTokens(admin);
-    const hashed_refresh_token = await bcrypt.hash(
-      tokens.refresh_token,
-      BCRYPT_ROUNDS,
+    const ok = await bcrypt.compare(
+      dto.password,
+      admin?.hashed_password || DUMMY_HASH,
     );
-
-    const updatedAdmin = await this.repo.update(
-      { hashed_refresh_token },
-      { where: { id: admin.id }, returning: true },
-    );
-
-    this.setRefreshCookie(res, tokens.refresh_token);
-
-    this.logger.log(
-      `Login SUCCESS - id: ${admin.id} - phone: ${phone} - role: ${admin.role} - ip: ${ip}`,
-    );
-
-    const background = await this.BackgroundRepo.findAll({
-      include: { all: true },
-    });
-    const categories = await this.CategoryRepo.findAll({
-      include: { all: true },
-    });
-
-    function sortWithZeroAtEnd(a, b) {
-      const sortA = a.sort !== undefined ? a.sort : 0;
-      const sortB = b.sort !== undefined ? b.sort : 0;
-      if (sortA === 0 && sortB === 0) return 0;
-      if (sortA === 0) return 1;
-      if (sortB === 0) return -1;
-      return sortA - sortB;
-    }
-
-    categories.sort(sortWithZeroAtEnd);
-    categories.forEach((category) => {
-      if (category.menu && Array.isArray(category.menu)) {
-        category.menu.sort(sortWithZeroAtEnd);
+    if (!admin || !ok) {
+      if (admin) {
+        const failed = admin.failed_attempts + 1;
+        const lock = failed >= MAX_FAILED_ATTEMPTS;
+        await admin.update({
+          failed_attempts: lock ? 0 : failed,
+          locked_until: lock
+            ? new Date(Date.now() + LOCK_MINUTES * 60000)
+            : null,
+        });
+        if (lock) {
+          this.logger.warn(`Login bloklandi: id=${admin.id} ip=${req.ip}`);
+        }
       }
+      this.logger.warn(`Login xato: ip=${req.ip}`);
+      throw new UnauthorizedException("Login yoki parol noto'g'ri");
+    }
+
+    const tokens = await this.issueTokens(admin);
+    await admin.update({
+      hashed_refresh_token: sha256(tokens.jti),
+      failed_attempts: 0,
+      locked_until: null,
     });
+    this.setCookie(res, tokens.refresh_token);
+    this.logger.log(`Login: id=${admin.id} ip=${req.ip}`);
+
+    const [background, categories] = await Promise.all([
+      this.backgroundRepo.findAll(),
+      this.categoryRepo.findAll({ include: { all: true } }),
+    ]);
+    categories.sort(sortWithZeroAtEnd);
+    for (const category of categories) category.menu?.sort(sortWithZeroAtEnd);
 
     return {
       message: 'Admin logged in',
-      admin: updatedAdmin[1][0],
-      tokens,
+      admin,
+      tokens: {
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+      },
       background,
       category: categories,
     };
   }
 
-  async logout(refreshToken: string, res: Response, ip: string) {
-    let user: any;
+  /** Refresh token bir martalik: har safar yangisi beriladi (rotation). */
+  async refresh(req: Request, res: Response, claimedId?: number) {
+    const token = req.cookies?.[COOKIE_NAME] as string | undefined;
+    if (!token) throw new UnauthorizedException('Refresh token topilmadi');
+
+    let payload: RefreshPayload;
     try {
-      user = this.jwtService.verify(refreshToken, {
-        secret: process.env.REFRESH_TOKEN_KEY,
+      payload = await this.jwt.verifyAsync<RefreshPayload>(token, {
+        secret: this.config.getOrThrow<string>('REFRESH_TOKEN_KEY'),
+        algorithms: ['HS256'],
       });
-    } catch (error) {
-      this.logger.warn(`Logout FAILED (invalid token) - ip: ${ip}`);
-      throw new ForbiddenException('Invalid token');
+    } catch {
+      this.clearCookie(res);
+      throw new UnauthorizedException("Refresh token eskirgan yoki noto'g'ri");
     }
 
-    if (user.type !== 'refresh') {
+    const admin =
+      payload.type === 'refresh' && payload.jti
+        ? await this.repo.findByPk(payload.id)
+        : null;
+    if (
+      !admin ||
+      !admin.hashed_refresh_token ||
+      (claimedId !== undefined && claimedId !== admin.id)
+    ) {
+      this.clearCookie(res);
+      throw new UnauthorizedException('Sessiya topilmadi. Qayta kiring');
+    }
+
+    if (admin.hashed_refresh_token !== sha256(payload.jti)) {
+      // Allaqachon ishlatilgan token qayta yuborildi — o'g'irlangan bo'lishi mumkin.
+      await admin.update({
+        hashed_refresh_token: null,
+        token_version: admin.token_version + 1,
+      });
+      this.clearCookie(res);
       this.logger.warn(
-        `Logout FAILED (wrong token type) - id: ${user.id} - ip: ${ip}`,
+        `Refresh token qayta ishlatildi: id=${admin.id} ip=${req.ip}`,
       );
-      throw new ForbiddenException('Invalid token type');
+      throw new UnauthorizedException('Sessiya bekor qilindi. Qayta kiring');
     }
 
-    const updatedAdmin = await this.repo.update(
-      { hashed_refresh_token: null },
-      { where: { id: user.id }, returning: true },
-    );
-
-    res.clearCookie('refresh_token');
-
-    this.logger.log(`Logout - id: ${user.id} - ip: ${ip}`);
+    const tokens = await this.issueTokens(admin);
+    await admin.update({ hashed_refresh_token: sha256(tokens.jti) });
+    this.setCookie(res, tokens.refresh_token);
 
     return {
-      message: 'Admin logged out',
-      user: updatedAdmin[1][0],
+      message: 'Token refreshed',
+      admin,
+      tokens: {
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token,
+      },
     };
+  }
+
+  /** Chiqish: refresh token va shu admin uchun berilgan barcha access tokenlar bekor bo'ladi. */
+  async logout(adminId: number, res: Response) {
+    await this.revokeSessions(adminId);
+    this.clearCookie(res);
+    return { message: 'Admin logged out' };
   }
 
   async getAll() {
-    return this.repo.findAll({ include: { all: true } });
+    return this.repo.findAll({ order: [['id', 'ASC']] });
   }
 
   async getOne(id: number): Promise<Admin> {
-    return this.repo.findByPk(id);
+    const admin = await this.repo.findByPk(id);
+    if (!admin) throw new NotFoundException('Admin topilmadi');
+    return admin;
   }
 
-  async delete(id: number) {
-    await this.repo.destroy({ where: { id } });
+  async delete(id: number, currentAdminId: number) {
+    if (id === currentAdminId) {
+      throw new BadRequestException("O'zingizni o'chira olmaysiz");
+    }
+    const deleted = await this.repo.destroy({ where: { id } });
+    if (!deleted) throw new NotFoundException('Admin topilmadi');
+    this.logger.warn(`Admin o'chirildi: id=${id} kim=${currentAdminId}`);
     return { message: 'Admin delete' };
   }
 
-  async update(id: number, updateDto: ADminUpdateDto) {
-    const admin = await this.repo.update(updateDto, { where: { id } });
+  async update(
+    id: number,
+    dto: ADminUpdateDto,
+    res: Response,
+    currentAdminId: number,
+  ) {
+    const admin = await this.getOne(id);
+
+    if (dto.phone && dto.phone !== admin.phone) {
+      const taken = await this.repo.findOne({
+        where: { phone: dto.phone, id: { [Op.ne]: id } },
+      });
+      if (taken) throw new ConflictException('Bunday login allaqachon mavjud');
+    }
+
+    const changes: Partial<Admin> = {};
+    if (dto.name !== undefined) changes.name = dto.name;
+    if (dto.phone !== undefined) changes.phone = dto.phone;
+    if (dto.password !== undefined) {
+      // Parol o'zgarsa, shu adminning barcha sessiyalari bekor bo'ladi
+      changes.hashed_password = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+      changes.hashed_refresh_token = null;
+      changes.token_version = admin.token_version + 1;
+      changes.failed_attempts = 0;
+      changes.locked_until = null;
+      if (id === currentAdminId) this.clearCookie(res);
+      this.logger.warn(`Parol o'zgartirildi: id=${id} kim=${currentAdminId}`);
+    }
+    await admin.update(changes);
     return { message: 'Admin updated', admin };
   }
 
-  async refreshToken(
-    admin_id: number,
-    refreshToken: string,
-    res: Response,
-    ip: string,
-  ) {
-    let decodedToken: any;
-    try {
-      decodedToken = this.jwtService.verify(refreshToken, {
-        secret: process.env.REFRESH_TOKEN_KEY,
+  private async revokeSessions(adminId: number) {
+    const admin = await this.repo.findByPk(adminId);
+    if (admin) {
+      await admin.update({
+        hashed_refresh_token: null,
+        token_version: admin.token_version + 1,
       });
-    } catch (error) {
-      this.logger.warn(
-        `Refresh FAILED (invalid token) - admin_id: ${admin_id} - ip: ${ip}`,
-      );
-      throw new ForbiddenException('Invalid token');
     }
-
-    if (decodedToken.type !== 'refresh') {
-      this.logger.warn(
-        `Refresh FAILED (wrong token type) - admin_id: ${admin_id} - ip: ${ip}`,
-      );
-      throw new ForbiddenException('Invalid token type');
-    }
-
-    if (admin_id != decodedToken.id) {
-      this.logger.warn(
-        `Refresh FAILED (id mismatch) - claimed: ${admin_id} - token: ${decodedToken.id} - ip: ${ip}`,
-      );
-      throw new BadRequestException('Admin not found!');
-    }
-
-    const admin = await this.repo.findOne({ where: { id: admin_id } });
-    if (!admin || !admin.hashed_refresh_token) {
-      this.logger.warn(
-        `Refresh FAILED (no admin/token) - admin_id: ${admin_id} - ip: ${ip}`,
-      );
-      throw new BadRequestException('Admin not found!');
-    }
-
-    const tokenMatch = await bcrypt.compare(
-      refreshToken,
-      admin.hashed_refresh_token,
-    );
-    if (!tokenMatch) {
-      this.logger.warn(
-        `Refresh FAILED (token mismatch, possible reuse) - admin_id: ${admin_id} - ip: ${ip}`,
-      );
-      throw new ForbiddenException('Forbidden');
-    }
-
-    const tokens = await this.getTokens(admin);
-    const hashed_refresh_token = await bcrypt.hash(
-      tokens.refresh_token,
-      BCRYPT_ROUNDS,
-    );
-
-    const updatedAdmin = await this.repo.update(
-      { hashed_refresh_token },
-      { where: { id: admin.id }, returning: true },
-    );
-
-    this.setRefreshCookie(res, tokens.refresh_token);
-
-    this.logger.log(`Token refreshed - id: ${admin.id} - ip: ${ip}`);
-
-    return {
-      message: 'Admin logged in',
-      admin: updatedAdmin[1][0],
-      tokens,
-    };
   }
 
-  async getTokens(admin: Admin) {
-    const basePayload = {
+  private async issueTokens(admin: Admin) {
+    const jti = randomUUID();
+    const accessPayload: AccessPayload = {
       id: admin.id,
-      phone: admin.phone,
       role: admin.role,
+      tv: admin.token_version,
+      type: 'access',
     };
-
-    const [accessToken, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(
-        { ...basePayload, type: 'access' },
-        {
-          secret: process.env.ACCESS_TOKEN_KEY,
-          expiresIn: process.env.ACCESS_TOKEN_TIME,
-        },
-      ),
-      this.jwtService.signAsync(
-        { ...basePayload, type: 'refresh' },
-        {
-          secret: process.env.REFRESH_TOKEN_KEY,
-          expiresIn: process.env.REFRESH_TOKEN_TIME,
-        },
-      ),
+    const refreshPayload: RefreshPayload = {
+      id: admin.id,
+      jti,
+      type: 'refresh',
+    };
+    const [access_token, refresh_token] = await Promise.all([
+      this.jwt.signAsync(accessPayload, {
+        secret: this.config.getOrThrow<string>('ACCESS_TOKEN_KEY'),
+        expiresIn: this.config.get<string>('ACCESS_TOKEN_TIME') || '12h',
+        algorithm: 'HS256',
+      }),
+      this.jwt.signAsync(refreshPayload, {
+        secret: this.config.getOrThrow<string>('REFRESH_TOKEN_KEY'),
+        expiresIn: `${this.refreshDays()}d`,
+        algorithm: 'HS256',
+      }),
     ]);
+    return { access_token, refresh_token, jti };
+  }
 
+  private refreshDays(): number {
+    const days = parseInt(
+      this.config.get<string>('REFRESH_TOKEN_DAYS') ?? '',
+      10,
+    );
+    return Number.isFinite(days) && days > 0 ? days : 15;
+  }
+
+  private cookieOptions(): CookieOptions {
+    const isProd = this.config.get('NODE_ENV') === 'production';
+    const sameSite = (this.config.get<string>('COOKIE_SAMESITE') ||
+      'strict') as 'lax' | 'strict' | 'none';
     return {
-      access_token: accessToken,
-      refresh_token: refreshToken,
+      httpOnly: true,
+      secure: isProd || sameSite === 'none',
+      sameSite,
+      path: '/api/admin',
     };
   }
 
-  private setRefreshCookie(res: Response, refreshToken: string) {
-    res.cookie('refresh_token', refreshToken, {
-      maxAge: REFRESH_COOKIE_MAX_AGE,
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+  private setCookie(res: Response, token: string) {
+    res.cookie(COOKIE_NAME, token, {
+      ...this.cookieOptions(),
+      maxAge: this.refreshDays() * 24 * 60 * 60 * 1000,
     });
+  }
+
+  private clearCookie(res: Response) {
+    res.clearCookie(COOKIE_NAME, this.cookieOptions());
   }
 }
