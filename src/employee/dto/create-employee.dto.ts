@@ -1,14 +1,27 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsPhoneNumber, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsNotEmpty,
+  IsOptional,
+  IsPhoneNumber,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateEmployeeDto {
   @ApiProperty({ example: 'John Doe', description: 'Employee full name' })
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(150)
   full_name: string;
 
-  @ApiProperty({ example: '09-09-1999', description: 'Employee birthday' })
+  @ApiPropertyOptional({
+    example: '09-09-1999',
+    description: 'Employee birthday',
+  })
+  @IsOptional()
   @IsString()
-  birthday: string;
+  @MaxLength(30)
+  birthday?: string;
 
   @ApiProperty({
     example: '+998901234567',
@@ -21,5 +34,6 @@ export class CreateEmployeeDto {
   @ApiProperty({ example: 'role', description: 'Employee role' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   role: string;
 }

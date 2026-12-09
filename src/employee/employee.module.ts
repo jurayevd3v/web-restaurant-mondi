@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
-import { EmployeeService } from './employee.service';
-import { EmployeeController } from './employee.controller';
 import { SequelizeModule } from '@nestjs/sequelize';
+import { Comment } from '../comments/models/comment.model';
+import { EmployeeController } from './employee.controller';
+import { EmployeeService } from './employee.service';
 import { Employee } from './models/employee.model';
-import { JwtModule } from '@nestjs/jwt';
 
 @Module({
-  imports: [SequelizeModule.forFeature([Employee]), JwtModule],
+  imports: [SequelizeModule.forFeature([Employee, Comment])],
   controllers: [EmployeeController],
   providers: [EmployeeService],
 })

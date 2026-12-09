@@ -1,119 +1,190 @@
-import * as crypto from 'crypto';
-if (!(global as any).crypto) {
-  (global as any).crypto = crypto;
+import { Logger, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import * as cookieParser from 'cookie-parser';
+import { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
+import { Server } from 'http';
+import { extname } from 'path';
+import { AppModule } from './app.module';
+import { UPLOAD_ROOT } from './files/files.service';
+import { AllExceptionsFilter } from './filters/all-exceptions.filter';
+import { setupSwagger } from './swagger';
+
+const logger = new Logger('Bootstrap');
+
+/** Zaif yoki unutilgan sozlamalar bilan ishga tushib ketmaslik uchun. */
+function assertConfig(config: ConfigService, isProd: boolean) {
+  const access = config.get<string>('ACCESS_TOKEN_KEY') ?? '';
+  const refresh = config.get<string>('REFRESH_TOKEN_KEY') ?? '';
+  const adminSecret = config.get<string>('ADMIN_CREATE_SECRET') ?? '';
+  const problems: string[] = [];
+  if (access.length < 32)
+    problems.push("ACCESS_TOKEN_KEY kamida 32 belgi bo'lishi kerak");
+  if (refresh.length < 32)
+    problems.push("REFRESH_TOKEN_KEY kamida 32 belgi bo'lishi kerak");
+  if (access && access === refresh)
+    problems.push(
+      "ACCESS_TOKEN_KEY va REFRESH_TOKEN_KEY bir xil bo'lmasligi kerak",
+    );
+  if (adminSecret && adminSecret.length < 16)
+    problems.push(
+      "ADMIN_CREATE_SECRET kamida 16 belgi bo'lishi kerak (yoki bo'sh qoldiring — endpoint yopiladi)",
+    );
+  if (isProd && !config.get<string>('ALLOWED_ORIGINS'))
+    problems.push('Production rejimida ALLOWED_ORIGINS majburiy');
+  if (problems.length)
+    throw new Error(`.env sozlamalarida xato:\n - ${problems.join('\n - ')}`);
 }
 
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-import * as cookieParser from 'cookie-parser';
-import { ValidationPipe, Logger } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import helmet from 'helmet';
-
-const start = async () => {
-  try {
-    const app = await NestFactory.create(AppModule, { cors: true });
-
-    // Nginx/reverse proxy orqasida haqiqiy client IP olish uchun
-    app.getHttpAdapter().getInstance().set('trust proxy', 1);
-
-    const nodeEnv = process.env.NODE_ENV || 'development';
-    const isProd = nodeEnv === 'production';
-
-    const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
-      .split(',')
-      .map((o) => o.trim())
-      .filter(Boolean);
-
-    const corsLogger = new Logger('CORS');
-    const appLogger = new Logger('Bootstrap');
-    const reqLogger = new Logger('HTTP');
-
-    appLogger.log(`Allowed origins: ${JSON.stringify(allowedOrigins)}`);
-
-    app.use(
-      helmet({
-        crossOriginResourcePolicy: { policy: 'cross-origin' },
-      }),
-    );
-
-    app.enableCors({
-      origin: (origin, callback) => {
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-        if (!isProd && allowedOrigins.length === 0) {
-          callback(null, true);
-          return;
-        }
-        if (allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          corsLogger.warn(`Blocked origin: ${origin}`);
-          callback(new Error(`CORS policy: origin '${origin}' is not allowed`));
-        }
-      },
-      methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-      allowedHeaders: ['Content-Type', 'Authorization'],
-      credentials: true,
-    });
-
-    const PORT = process.env.API_PORT || 9999;
-
-    app.use(cookieParser());
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-
-    // To'liq HTTP so'rov logi: IP, method, url, status, vaqt, user-agent
-    app.use((req, res, next) => {
-      const startTime = Date.now();
-      const ip =
-        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-        req.socket.remoteAddress ||
-        req.ip;
-      const userAgent = req.headers['user-agent'] || '-';
-
-      res.on('finish', () => {
-        const responseTime = Date.now() - startTime;
-        reqLogger.log(
-          `${ip} - ${req.method} ${req.originalUrl} ${res.statusCode} ${responseTime}ms - "${userAgent}"`,
-        );
-      });
-      next();
-    });
-
-    if (!isProd) {
-      const config = new DocumentBuilder()
-        .setTitle('Darxon API')
-        .setDescription('The Darxon API documentation')
-        .setVersion('0.0.1')
-        .addBearerAuth()
-        .addApiKey(
-          { type: 'apiKey', name: 'x-admin-secret', in: 'header' },
-          'admin-secret',
-        )
-        .build();
-
-      const document = SwaggerModule.createDocument(app, config);
-      SwaggerModule.setup('api/docs', app, document);
-      appLogger.log(
-        `Swagger documentation available at: http://localhost:${PORT}/api/docs`,
-      );
-    }
-
-    await app.listen(PORT);
-    appLogger.log(`Application is running on: http://localhost:${PORT}/api`);
-  } catch (error) {
-    console.error('Error starting server:', error);
-    process.exit(1);
-  }
+/** Eski yuklangan fayllar uchun kengaytma → Content-Type (nosniff bilan to'g'ri ko'rinishi uchun). */
+const IMAGE_TYPES: Record<string, string> = {
+  '.jfif': 'image/jpeg',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.avif': 'image/avif',
 };
 
-start();
+async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    logger: ['error', 'warn', 'log'],
+    bodyParser: false,
+  });
+
+  const config = app.get(ConfigService);
+  const port = Number(config.get('API_PORT')) || 9999;
+  const isProd = config.get('NODE_ENV') === 'production';
+  assertConfig(config, isProd);
+
+  // nginx ortida haqiqiy mijoz IP sini olish uchun. Qiymat — oldidagi proksilar soni.
+  app.set('trust proxy', Number(config.get('TRUST_PROXY') ?? 1));
+  app.disable('x-powered-by');
+
+  // --- Xavfsizlik sarlavhalari ---
+  app.use(
+    helmet({
+      contentSecurityPolicy: false, // JSON API; Swagger UI inline skript ishlatadi
+      crossOriginResourcePolicy: { policy: 'cross-origin' }, // rasmlar boshqa domendagi saytda ko'rinishi uchun
+      hsts: isProd ? { maxAge: 31_536_000, includeSubDomains: true } : false,
+      referrerPolicy: { policy: 'no-referrer' },
+    }),
+  );
+
+  // --- So'rov tanasi hajmi cheklovi (katta JSON bilan xotirani to'ldirishga qarshi) ---
+  app.useBodyParser('json', { limit: '100kb' });
+  app.useBodyParser('urlencoded', {
+    limit: '50kb',
+    extended: false,
+    parameterLimit: 50,
+  });
+  app.use(cookieParser());
+
+  // --- CORS: faqat ruxsat etilgan domenlar ---
+  const allowedOrigins = (config.get<string>('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  logger.log(
+    `Ruxsat etilgan originlar: ${allowedOrigins.length ? allowedOrigins.join(', ') : isProd ? '-' : 'hammasi (dev)'}`,
+  );
+  const corsLogger = new Logger('CORS');
+  app.enableCors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // brauzerdan tashqari mijozlar (Origin yubormaydi)
+      if (
+        allowedOrigins.includes(origin) ||
+        (!isProd && allowedOrigins.length === 0)
+      )
+        return callback(null, true);
+      corsLogger.warn(`Bloklangan origin: ${origin}`);
+      callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-secret'],
+    exposedHeaders: ['Retry-After'],
+    maxAge: 86_400,
+  });
+
+  // --- Yuklangan rasmlar: avvalgidek ildizdan beriladi (https://.../<fayl nomi>) ---
+  app.useStaticAssets(UPLOAD_ROOT, {
+    index: false,
+    dotfiles: 'deny',
+    redirect: false,
+    maxAge: '30d',
+    immutable: true,
+    setHeaders: (res: Response, path: string) => {
+      const type = IMAGE_TYPES[extname(path).toLowerCase()];
+      if (type) res.setHeader('Content-Type', type);
+      // Rasm o'rniga HTML/skript yuklangan bo'lsa ham brauzerda bajarilmaydi
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    },
+  });
+
+  app.setGlobalPrefix('api');
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true, // DTO da yo'q maydon yuborilsa — 400
+      transform: true,
+      transformOptions: { enableImplicitConversion: false },
+    }),
+  );
+  app.useGlobalFilters(new AllExceptionsFilter());
+
+  // --- So'rovlar jurnali (IP — req.ip, sarlavhadan emas) ---
+  const http = new Logger('HTTP');
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const start = Date.now();
+    res.on('finish', () => {
+      if (!req.originalUrl.startsWith('/api/')) return;
+      const line = `${req.method} ${req.originalUrl.split('?')[0]} ${res.statusCode} ${Date.now() - start}ms ip=${req.ip}`;
+      if (res.statusCode >= 500) http.error(line);
+      else if ([401, 403, 429].includes(res.statusCode)) http.warn(line);
+      else if (!isProd || req.method !== 'GET') http.log(line);
+    });
+    next();
+  });
+
+  // --- Swagger: production da standart yopiq ---
+  const swaggerEnabled = !isProd || config.get('SWAGGER_ENABLED') === 'true';
+  if (swaggerEnabled) {
+    const user = config.get<string>('SWAGGER_USER');
+    const password = config.get<string>('SWAGGER_PASSWORD');
+    if (isProd && !(user && password)) {
+      logger.warn(
+        "SWAGGER_USER / SWAGGER_PASSWORD bo'sh — production da Swagger ochilmaydi",
+      );
+    } else {
+      setupSwagger(app, { user, password });
+      logger.log(`Swagger: http://localhost:${port}/api/docs`);
+    }
+  }
+
+  app.enableShutdownHooks();
+  // Prod'da faqat 127.0.0.1 — API ga faqat nginx orqali kiriladi. Docker ichida API_HOST=0.0.0.0.
+  const host =
+    config.get<string>('API_HOST') || (isProd ? '127.0.0.1' : '0.0.0.0');
+  await app.listen(port, host);
+
+  // --- Sekin ulanish (Slowloris) hujumlariga qarshi taymerlar ---
+  const server = app.getHttpServer() as Server;
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 120_000;
+  server.keepAliveTimeout = 65_000; // nginx keepalive (60s) dan biroz ko'p
+  server.maxHeadersCount = 100;
+
+  logger.log(
+    `Mondi API [${isProd ? 'production' : 'development'}] http://${host}:${port}/api`,
+  );
+}
+
+bootstrap().catch((err: unknown) => {
+  logger.error(
+    err instanceof Error ? err.message : err,
+    err instanceof Error ? err.stack : undefined,
+  );
+  process.exit(1);
+});

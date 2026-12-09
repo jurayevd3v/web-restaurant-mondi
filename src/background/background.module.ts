@@ -1,14 +1,13 @@
 import { Module } from '@nestjs/common';
-import { BackgroundService } from './background.service';
-import { BackgroundController } from './background.controller';
 import { SequelizeModule } from '@nestjs/sequelize';
+import { FilesModule } from '../files/files.module';
+import { BackgroundController } from './background.controller';
+import { BackgroundService } from './background.service';
 import { Background } from './models/background.model';
-import { JwtModule } from '@nestjs/jwt';
-import { FilesModule } from 'src/files/files.module';
 
 @Module({
-  imports: [SequelizeModule.forFeature([Background]), JwtModule, FilesModule],
+  imports: [SequelizeModule.forFeature([Background]), FilesModule],
   controllers: [BackgroundController],
-  providers: [BackgroundService]
+  providers: [BackgroundService],
 })
 export class BackgroundModule {}

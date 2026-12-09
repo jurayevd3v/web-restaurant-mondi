@@ -1,5 +1,5 @@
 import { Column, DataType, HasMany, Model, Table } from 'sequelize-typescript';
-import { Menu } from 'src/menu/models/menu.model';
+import { Menu } from '../../menu/models/menu.model';
 
 interface CategoryAttr {
   name: string;
@@ -32,5 +32,5 @@ export class Category extends Model<Category, CategoryAttr> {
   sort: number;
 
   @HasMany(() => Menu, { onDelete: 'CASCADE' })
-  menu: Menu;
+  menu: Menu[];
 }

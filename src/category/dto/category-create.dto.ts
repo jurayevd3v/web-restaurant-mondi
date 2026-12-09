@@ -1,15 +1,23 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Allow, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { OptionalSort } from '../../common/dto-transforms';
 
 export class CategoryCreateDto {
   @ApiProperty({ example: 'Name', description: 'Category name' })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(255)
   name: string;
 
-  @ApiProperty({ example: 5 , description: 'Category sort' })
-  sort: number;
+  @ApiPropertyOptional({ example: 5, description: 'Category sort' })
+  @OptionalSort()
+  sort?: number;
 
-  @ApiProperty({ example: 'image', description: 'Category image' })
-  image: any;
+  @ApiPropertyOptional({
+    type: 'string',
+    format: 'binary',
+    description: 'Category image',
+  })
+  @Allow()
+  image?: unknown;
 }

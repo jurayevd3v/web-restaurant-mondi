@@ -1,30 +1,54 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsString,
   IsIn,
-  IsNotEmpty,
+  IsInt,
   IsNumber,
-  Min,
+  IsOptional,
+  IsString,
   Max,
+  MaxLength,
+  Min,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateCommentDto {
-  @ApiProperty({ example: 'Restaurant || Employee', description: 'Type comment' })
+  @ApiProperty({
+    example: 'restaurant',
+    enum: ['restaurant', 'employee'],
+    description: 'Type comment',
+  })
   @IsIn(['restaurant', 'employee'])
   target_type: 'restaurant' | 'employee';
 
-  @ApiProperty({example: 1, description: 'Employee ID'})
-  target_id: number;
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'Employee ID (target_type = employee bo‘lsa majburiy)',
+  })
+  @ValidateIf(
+    (o) =>
+      o.target_type === 'employee' ||
+      (o.target_id !== undefined && o.target_id !== null),
+  )
+  @IsInt()
+  @Min(1)
+  target_id?: number | null;
 
-  @ApiProperty({example: 'John Doe', description: 'Customer full name'})
-  full_name: string;
-
-  @ApiProperty({example: 'Comment', description: 'Customer comment'})
+  @ApiPropertyOptional({
+    example: 'John Doe',
+    description: 'Customer full name',
+  })
+  @IsOptional()
   @IsString()
+  @MaxLength(100)
+  full_name?: string;
+
+  @ApiProperty({ example: 'Comment', description: 'Customer comment' })
+  @IsString()
+  @MaxLength(255)
   comment: string;
 
-  @ApiProperty({example: 3, description: 'Customer rating'})
-  @IsNumber()
+  @ApiProperty({ example: 3, description: 'Customer rating' })
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 1 })
   @Min(1)
   @Max(5)
   rating: number;

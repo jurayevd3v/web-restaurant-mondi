@@ -1,5 +1,5 @@
 import { Column, DataType, HasMany, Model, Table } from 'sequelize-typescript';
-import { Comment } from 'src/comments/models/comment.model';
+import { Comment } from '../../comments/models/comment.model';
 
 export interface EmployeeAttr {
   full_name: string;

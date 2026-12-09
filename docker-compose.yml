@@ -1,0 +1,58 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: mondi_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASS}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # Baza tashqariga ochilmaydi — faqat serverning o'zidan (127.0.0.1) ko'rinadi
+    ports:
+      - "127.0.0.1:5441:5432"
+    volumes:
+      - mondi_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: mondi_api
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # Konteyner ichida 0.0.0.0 shart; tashqariga faqat 127.0.0.1 port orqali chiqadi
+      API_HOST: 0.0.0.0
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      UPLOAD_DIR: /app/uploads
+    # Faqat 127.0.0.1 ga — tashqi dunyo API ga nginx orqali kiradi (deploy/nginx.conf)
+    ports:
+      - "127.0.0.1:${API_PORT:-9999}:${API_PORT:-9999}"
+    volumes:
+      - mondi_uploads:/app/uploads
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+volumes:
+  mondi_pg:
+  mondi_uploads:

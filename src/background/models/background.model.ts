@@ -1,20 +1,20 @@
-import { Column, DataType, Model, Table } from "sequelize-typescript";
+import { Column, DataType, Model, Table } from 'sequelize-typescript';
 
 interface BackgroundAttr {
-    image: string;
+  image: string;
 }
 
-@Table({tableName: "background"})
+@Table({ tableName: 'background' })
 export class Background extends Model<Background, BackgroundAttr> {
-    @Column({
-        type: DataType.INTEGER,
-        autoIncrement: true,
-        primaryKey: true
-    })
-    id: number;
+  @Column({
+    type: DataType.INTEGER,
+    autoIncrement: true,
+    primaryKey: true,
+  })
+  id: number;
 
-    @Column({
-        type: DataType.STRING,
-    })
-    image: string;
+  @Column({
+    type: DataType.STRING,
+  })
+  image: string;
 }
