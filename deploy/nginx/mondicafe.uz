@@ -1,0 +1,55 @@
+# Mondi frontend — mondicafe.uz (statik fayllar)
+server {
+    server_name mondicafe.uz;
+
+    server_tokens off;
+    root /var/www/mondi-frontend/dist;
+    index index.html;
+
+    add_header X-Content-Type-Options    "nosniff" always;
+    add_header X-Frame-Options           "SAMEORIGIN" always;
+    add_header Referrer-Policy           "strict-origin-when-cross-origin" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    # Yashirin fayllar (.env, .git ...) — Let's Encrypt tekshiruvidan tashqari
+    location ~ /\.(?!well-known) {
+        return 404;
+    }
+
+    # Nomida hash bor fayllar — uzoq kesh
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # index.html keshlanmaydi — yangi versiya darhol ko'rinadi
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options    "nosniff" always;
+        add_header X-Frame-Options           "SAMEORIGIN" always;
+        add_header Referrer-Policy           "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        try_files $uri /index.html;
+    }
+
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/mondicafe.uz/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/mondicafe.uz/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+}
+
+server {
+    if ($host = mondicafe.uz) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+    listen 80;
+    server_name mondicafe.uz;
+    return 404; # managed by Certbot
+}

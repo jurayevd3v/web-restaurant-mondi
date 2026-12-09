@@ -24,13 +24,34 @@ import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
+import { SUPER_ADMIN } from './admin-roles';
 
 @ApiTags('Admin')
 @Controller('admin')
 export class AdminController {
   constructor(private readonly service: AdminService) {}
 
-  @ApiOperation({ summary: 'Admin create (x-admin-secret bilan)' })
+  @ApiOperation({
+    summary: 'Admin create (bosh admin tokeni bilan)',
+    description:
+      'Faqat SUPER_ADMIN. Yangi akkaunt ADMIN roli bilan yaratiladi.',
+  })
+  @Auth(SUPER_ADMIN)
+  @Throttle({ long: { limit: 10, ttl: 60_000 } })
+  @Post()
+  async createBySuper(
+    @Body() createDto: AdminCreateDto,
+    @Req() req: Request,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.create(createDto, req, user);
+  }
+
+  @ApiOperation({
+    summary: 'Admin create (x-admin-secret bilan)',
+    description:
+      "Birinchi adminni yaratish uchun. Tizimda bosh admin bo'lmasa, yaratilgan admin SUPER_ADMIN bo'ladi. ADMIN_CREATE_SECRET bo'sh bo'lsa endpoint yopiq (404).",
+  })
   @ApiSecurity('admin-secret')
   @Throttle({ long: { limit: 5, ttl: 60_000, blockDuration: 15 * 60_000 } })
   @UseGuards(AdminSecretGuard)
@@ -91,6 +112,13 @@ export class AdminController {
     return this.service.refresh(req, res, id);
   }
 
+  @ApiOperation({ summary: 'Joriy adminning profili' })
+  @Auth()
+  @Get('me')
+  async me(@CurrentUser() user: AuthUser) {
+    return this.service.me(user);
+  }
+
   @ApiOperation({ summary: 'Admin view all' })
   @Auth()
   @Get()
@@ -105,17 +133,25 @@ export class AdminController {
     return this.service.getOne(id);
   }
 
-  @ApiOperation({ summary: 'Admin delete by ID' })
-  @Auth()
+  @ApiOperation({
+    summary: 'Admin delete by ID',
+    description:
+      "Faqat SUPER_ADMIN. O'zini va boshqa bosh adminni o'chirib bo'lmaydi.",
+  })
+  @Auth(SUPER_ADMIN)
   @Delete(':id')
   async delete(
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.delete(id, user.id);
+    return this.service.delete(id, user);
   }
 
-  @ApiOperation({ summary: 'Admin update by ID (parol ham shu yerda)' })
+  @ApiOperation({
+    summary: 'Admin update by ID',
+    description:
+      "O'z akkauntini har bir admin o'zgartiradi; boshqa adminni faqat SUPER_ADMIN. Login yoki parol o'zgarganda so'rov egasining joriy paroli (current_password) majburiy va egasining sessiyalari bekor bo'ladi.",
+  })
   @Auth()
   @Throttle({ long: { limit: 10, ttl: 60_000 } })
   @Put(':id')
@@ -125,6 +161,6 @@ export class AdminController {
     @CurrentUser() user: AuthUser,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.service.update(id, updateDto, res, user.id);
+    return this.service.update(id, updateDto, res, user);
   }
 }

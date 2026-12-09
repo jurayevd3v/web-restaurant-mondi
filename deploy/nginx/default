@@ -1,0 +1,8 @@
+# Noma'lum domen yoki to'g'ridan-to'g'ri IP orqali kelgan so'rovlar javobsiz uziladi
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    server_tokens off;
+    return 444;
+}

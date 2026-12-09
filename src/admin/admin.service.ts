@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  ForbiddenException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -23,6 +24,8 @@ import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
+import { ADMIN, SUPER_ADMIN } from './admin-roles';
+import { AuthUser } from '../decorators/current-user.decorator';
 
 const BCRYPT_ROUNDS = 12;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -51,18 +54,24 @@ export class AdminService {
     private readonly config: ConfigService,
   ) {}
 
-  async create(dto: AdminCreateDto, req: Request) {
+  /**
+   * Yangi admin. `x-admin-secret` orqali (actor yo'q) yoki SUPER_ADMIN tomonidan.
+   * Tizimda birorta SUPER_ADMIN bo'lmasa, yaratilgan admin SUPER_ADMIN bo'ladi —
+   * shunda adminlarni boshqaradigan kamida bitta akkaunt doim bor.
+   */
+  async create(dto: AdminCreateDto, req: Request, actor?: AuthUser) {
     if (await this.repo.findOne({ where: { phone: dto.phone } })) {
       throw new ConflictException('Bunday login allaqachon mavjud');
     }
+    const hasSuper = await this.repo.count({ where: { role: SUPER_ADMIN } });
     const admin = await this.repo.create({
       name: dto.name,
       phone: dto.phone,
       hashed_password: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
-      role: 'ADMIN',
+      role: hasSuper ? ADMIN : SUPER_ADMIN,
     });
     this.logger.warn(
-      `Admin yaratildi: id=${admin.id} login=${admin.phone} ip=${req.ip}`,
+      `Admin yaratildi: id=${admin.id} rol=${admin.role} kim=${actor?.id ?? 'secret'} ip=${req.ip}`,
     );
     return { message: 'Admin created', admin };
   }
@@ -203,25 +212,63 @@ export class AdminService {
     return admin;
   }
 
-  async delete(id: number, currentAdminId: number) {
-    if (id === currentAdminId) {
+  /** Joriy adminning o'z profili. */
+  async me(actor: AuthUser) {
+    return this.getOne(actor.id);
+  }
+
+  /**
+   * Boshqa adminni faqat SUPER_ADMIN o'chiradi. O'zini va boshqa
+   * SUPER_ADMIN ni o'chirib bo'lmaydi (oxirgi super admin yo'qolmasligi uchun).
+   */
+  async delete(id: number, actor: AuthUser) {
+    if (actor.role !== SUPER_ADMIN) {
+      throw new ForbiddenException("Adminni faqat bosh admin o'chira oladi");
+    }
+    if (id === actor.id) {
       throw new BadRequestException("O'zingizni o'chira olmaysiz");
     }
-    const deleted = await this.repo.destroy({ where: { id } });
-    if (!deleted) throw new NotFoundException('Admin topilmadi');
-    this.logger.warn(`Admin o'chirildi: id=${id} kim=${currentAdminId}`);
+    const target = await this.getOne(id);
+    if (target.role === SUPER_ADMIN) {
+      throw new ForbiddenException("Bosh adminni o'chirib bo'lmaydi");
+    }
+    await target.destroy();
+    this.logger.warn(`Admin o'chirildi: id=${id} kim=${actor.id}`);
     return { message: 'Admin delete' };
   }
 
+  /**
+   * Qoidalar:
+   * - har bir admin o'z ismi, logini va parolini o'zgartira oladi;
+   * - boshqa adminni faqat SUPER_ADMIN o'zgartiradi, boshqa SUPER_ADMIN ni hech kim;
+   * - login yoki parol o'zgarsa, so'rov yuborayotgan admin O'Z joriy parolini kiritadi
+   *   (token o'g'irlangan bo'lsa ham akkauntni egallab bo'lmaydi);
+   * - login yoki parol o'zgarsa, egasining barcha sessiyalari bekor bo'ladi.
+   */
   async update(
     id: number,
     dto: ADminUpdateDto,
     res: Response,
-    currentAdminId: number,
+    actor: AuthUser,
   ) {
-    const admin = await this.getOne(id);
+    const isSelf = id === actor.id;
+    if (!isSelf && actor.role !== SUPER_ADMIN) {
+      throw new ForbiddenException(
+        "Boshqa adminni faqat bosh admin o'zgartira oladi",
+      );
+    }
+    const target = await this.getOne(id);
+    if (!isSelf && target.role === SUPER_ADMIN) {
+      throw new ForbiddenException("Boshqa bosh adminni o'zgartirib bo'lmaydi");
+    }
 
-    if (dto.phone && dto.phone !== admin.phone) {
+    const loginChanged = dto.phone !== undefined && dto.phone !== target.phone;
+    const passwordChanged = dto.password !== undefined;
+
+    if (loginChanged || passwordChanged) {
+      await this.verifyOwnPassword(actor.id, dto.current_password);
+    }
+    if (loginChanged) {
       const taken = await this.repo.findOne({
         where: { phone: dto.phone, id: { [Op.ne]: id } },
       });
@@ -230,19 +277,40 @@ export class AdminService {
 
     const changes: Partial<Admin> = {};
     if (dto.name !== undefined) changes.name = dto.name;
-    if (dto.phone !== undefined) changes.phone = dto.phone;
-    if (dto.password !== undefined) {
-      // Parol o'zgarsa, shu adminning barcha sessiyalari bekor bo'ladi
+    if (loginChanged) changes.phone = dto.phone;
+    if (passwordChanged) {
       changes.hashed_password = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-      changes.hashed_refresh_token = null;
-      changes.token_version = admin.token_version + 1;
       changes.failed_attempts = 0;
       changes.locked_until = null;
-      if (id === currentAdminId) this.clearCookie(res);
-      this.logger.warn(`Parol o'zgartirildi: id=${id} kim=${currentAdminId}`);
     }
-    await admin.update(changes);
-    return { message: 'Admin updated', admin };
+    if (loginChanged || passwordChanged) {
+      // Egasining barcha sessiyalari bekor bo'ladi
+      changes.hashed_refresh_token = null;
+      changes.token_version = target.token_version + 1;
+      if (isSelf) this.clearCookie(res);
+      this.logger.warn(
+        `Admin ${passwordChanged ? 'paroli' : 'logini'} o'zgartirildi: id=${id} kim=${actor.id}`,
+      );
+    }
+    await target.update(changes);
+    return { message: 'Admin updated', admin: target };
+  }
+
+  /** Muhim o'zgarishdan oldin so'rov egasining o'z parolini tekshiradi. */
+  private async verifyOwnPassword(actorId: number, password?: string) {
+    if (!password) {
+      throw new BadRequestException(
+        'Joriy parolingizni kiriting (current_password)',
+      );
+    }
+    const actor = await this.repo.findByPk(actorId);
+    const ok = await bcrypt.compare(
+      password,
+      actor?.hashed_password || DUMMY_HASH,
+    );
+    if (!actor || !ok) {
+      throw new ForbiddenException("Joriy parol noto'g'ri");
+    }
   }
 
   private async revokeSessions(adminId: number) {
