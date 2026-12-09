@@ -1,3 +1,9 @@
+// Node 18 da global `crypto` yo'q — ba'zi kutubxonalar (masalan @nestjs/sequelize) undan foydalanadi
+import * as nodeCrypto from 'crypto';
+if (!(global as any).crypto) {
+  (global as any).crypto = nodeCrypto;
+}
+
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
