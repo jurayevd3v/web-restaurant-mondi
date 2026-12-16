@@ -1,5 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -7,9 +9,10 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { normalizeUzPhone, UZ_PHONE_REGEX } from '../../common/phone';
 
 export class ADminUpdateDto {
-  @ApiPropertyOptional({ example: 'John Doe', description: 'Admin name' })
+  @ApiPropertyOptional({ example: 'Ali Valiyev' })
   @IsOptional()
   @IsString()
   @IsNotEmpty()
@@ -17,13 +20,16 @@ export class ADminUpdateDto {
   name?: string;
 
   @ApiPropertyOptional({
-    example: 'admin@mondi.uz',
-    description: "Yangi login. O'zgartirish uchun current_password majburiy",
+    example: '+998901234567',
+    description:
+      "Yangi login (telefon). O'zgartirish uchun current_password majburiy",
   })
   @IsOptional()
+  @Transform(({ value }) => normalizeUzPhone(value) ?? value)
   @IsString()
-  @MinLength(3)
-  @MaxLength(100)
+  @Matches(UZ_PHONE_REGEX, {
+    message: "Telefon raqam noto'g'ri (masalan +998901234567)",
+  })
   phone?: string;
 
   @ApiPropertyOptional({
@@ -41,9 +47,17 @@ export class ADminUpdateDto {
   password?: string;
 
   @ApiPropertyOptional({
+    description:
+      "Akkauntni o'chirmasdan bloklash/ochish (faqat boshqa xodim uchun). false bo'lsa sessiyalari ham bekor bo'ladi",
+  })
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+
+  @ApiPropertyOptional({
     example: 'Joriy-Parol-2026',
     description:
-      "So'rov yuborayotgan adminning O'Z joriy paroli. Login yoki parol o'zgarganda majburiy",
+      "So'rov yuborayotgan xodimning O'Z joriy paroli. Login yoki parol o'zgarganda majburiy",
   })
   @IsOptional()
   @IsString()

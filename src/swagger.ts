@@ -35,13 +35,9 @@ export function setupSwagger(
 
   const config = new DocumentBuilder()
     .setTitle('Mondi API')
-    .setDescription('Mondi restoran menyusi API hujjati')
+    .setDescription('Mondi Cafe API: menyu, buyurtma, bron, to‘lov, xodimlar')
     .setVersion('1.0.0')
     .addBearerAuth()
-    .addApiKey(
-      { type: 'apiKey', name: 'x-admin-secret', in: 'header' },
-      'admin-secret',
-    )
     .build();
   SwaggerModule.setup(
     'api/docs',

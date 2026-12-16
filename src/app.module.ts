@@ -17,6 +17,12 @@ import { Employee } from './employee/models/employee.model';
 import { FilesModule } from './files/files.module';
 import { AppThrottlerGuard } from './guards/app-throttler.guard';
 import { MenuModule } from './menu/menu.module';
+import { CustomerModule } from './customer/customer.module';
+import { OrdersModule } from './orders/orders.module';
+import { PartnersModule } from './partners/partners.module';
+import { PaymentsModule } from './payments/payments.module';
+import { ReservationsModule } from './reservations/reservations.module';
+import { TelegramModule } from './telegram/telegram.module';
 import { Menu } from './menu/models/menu.model';
 
 @Module({
@@ -81,6 +87,8 @@ import { Menu } from './menu/models/menu.model';
     }),
 
     AuthCoreModule,
+    TelegramModule,
+    CustomerModule,
     FilesModule,
     AdminModule,
     BackgroundModule,
@@ -88,6 +96,10 @@ import { Menu } from './menu/models/menu.model';
     MenuModule,
     EmployeeModule,
     CommentsModule,
+    OrdersModule,
+    ReservationsModule,
+    PaymentsModule,
+    PartnersModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

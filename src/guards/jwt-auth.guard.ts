@@ -59,9 +59,9 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const admin = await this.admins.findByPk(payload.id, {
-      attributes: ['id', 'role', 'phone', 'token_version'],
+      attributes: ['id', 'role', 'phone', 'token_version', 'is_active'],
     });
-    if (!admin || admin.token_version !== payload.tv) {
+    if (!admin || !admin.is_active || admin.token_version !== payload.tv) {
       throw new UnauthorizedException('Sessiya bekor qilingan. Qayta kiring');
     }
     return { id: admin.id, role: admin.role, phone: admin.phone };

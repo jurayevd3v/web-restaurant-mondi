@@ -9,6 +9,7 @@ interface AdminAttr {
   token_version: number;
   failed_attempts: number;
   locked_until: Date | null;
+  is_active: boolean;
 }
 
 /** Hech qachon API javobiga chiqmaydigan maydonlar. */
@@ -75,6 +76,14 @@ export class Admin extends Model<Admin, Partial<AdminAttr>> {
     allowNull: true,
   })
   locked_until: Date | null;
+
+  /** false bo'lsa xodim tizimga kira olmaydi (o'chirmasdan bloklash). */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+  })
+  is_active: boolean;
 
   toJSON() {
     const values: Record<string, unknown> = { ...this.get() };

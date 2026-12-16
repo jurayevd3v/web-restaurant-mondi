@@ -1,0 +1,73 @@
+import {
+  BelongsTo,
+  Column,
+  DataType,
+  ForeignKey,
+  Model,
+  Table,
+} from 'sequelize-typescript';
+import { Customer } from '../customer/models/customer.model';
+
+export const ReservationStatus = {
+  /** Kutilmoqda: operator hali tasdiqlamagan. */
+  PENDING: 'pending',
+  CONFIRMED: 'confirmed',
+  /** Mehmon keldi. */
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+  /** Mehmon kelmadi. */
+  NO_SHOW: 'no_show',
+} as const;
+export const RESERVATION_STATUSES = Object.values(ReservationStatus);
+
+@Table({
+  tableName: 'reservations',
+  indexes: [
+    { fields: ['reserved_at'] },
+    { fields: ['customer_id'] },
+    { fields: ['status'] },
+  ],
+})
+export class Reservation extends Model<Reservation, Record<string, unknown>> {
+  @Column({ type: DataType.INTEGER, autoIncrement: true, primaryKey: true })
+  id: number;
+
+  @ForeignKey(() => Customer)
+  @Column({ type: DataType.INTEGER, allowNull: true })
+  customer_id: number | null;
+  @BelongsTo(() => Customer, { onDelete: 'SET NULL' })
+  customer: Customer;
+
+  @Column({ type: DataType.STRING(150), allowNull: false })
+  customer_name: string;
+
+  @Column({ type: DataType.STRING(20), allowNull: false })
+  customer_phone: string;
+
+  @Column({ type: DataType.DATE, allowNull: false })
+  reserved_at: Date;
+
+  @Column({ type: DataType.INTEGER, allowNull: false })
+  guests: number;
+
+  @Column({ type: DataType.STRING(500), allowNull: true })
+  comment: string | null;
+
+  @Column({
+    type: DataType.STRING(20),
+    allowNull: false,
+    defaultValue: 'pending',
+  })
+  status: string;
+
+  /** Operator belgilaydigan stol (masalan "5-stol, deraza yonida"). */
+  @Column({ type: DataType.STRING(100), allowNull: true })
+  table_label: string | null;
+
+  @Column({ type: DataType.STRING(255), allowNull: true })
+  staff_note: string | null;
+
+  /** Oldindan buyurtma qilingan taomlar (orders.id). */
+  @Column({ type: DataType.INTEGER, allowNull: true })
+  order_id: number | null;
+}

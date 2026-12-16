@@ -18,6 +18,7 @@ interface MenuAttr {
   description: string;
   image: string;
   sort: number;
+  is_available: boolean;
 }
 
 @Table({ tableName: 'menu' })
@@ -68,6 +69,14 @@ export class Menu extends Model<Menu, MenuAttr> {
     type: DataType.INTEGER,
   })
   sort: number;
+
+  /** false — taom vaqtincha yo'q (stop-list): menyuda ko'rinadi, lekin buyurtma qilib bo'lmaydi. */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+  })
+  is_available: boolean;
 
   @ForeignKey(() => Category)
   @Column({

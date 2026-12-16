@@ -1,0 +1,46 @@
+/** Kafe vaqt mintaqasi: Toshkent, UTC+5 (yozgi vaqt yo'q). */
+const TZ_OFFSET_MIN = 5 * 60;
+
+function parseHm(value: string | undefined, fallback: number): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((value ?? '').trim());
+  if (!m) return fallback;
+  const minutes = Number(m[1]) * 60 + Number(m[2]);
+  return minutes >= 0 && minutes <= 24 * 60 ? minutes : fallback;
+}
+
+/** Berilgan lahzaning Toshkent vaqti bo'yicha kun ichidagi daqiqasi (0..1439). */
+export function tashkentMinutes(date: Date): number {
+  const utc = date.getUTCHours() * 60 + date.getUTCMinutes();
+  return (utc + TZ_OFFSET_MIN) % (24 * 60);
+}
+
+/**
+ * Ish vaqti ichidami. `open`/`close` — "07:00" / "24:00" ko'rinishida.
+ * Yopilish ochilishdan kichik bo'lsa (masalan 07:00–02:00), yarim tundan o'tadi deb olinadi.
+ */
+export function isWithinWorkHours(
+  date: Date,
+  open?: string,
+  close?: string,
+): boolean {
+  const from = parseHm(open, 7 * 60);
+  const to = parseHm(close, 24 * 60);
+  const now = tashkentMinutes(date);
+  return from <= to ? now >= from && now < to : now >= from || now < to;
+}
+
+/** Ikki nuqta orasidagi masofa, km (haversine). */
+export function distanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLng = rad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(a));
+}

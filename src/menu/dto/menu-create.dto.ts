@@ -43,6 +43,13 @@ export class MenuCreateDto {
   @OptionalBool()
   new?: boolean;
 
+  @ApiPropertyOptional({
+    example: true,
+    description: "false — taom vaqtincha yo'q (buyurtma qilib bo'lmaydi)",
+  })
+  @OptionalBool()
+  is_available?: boolean;
+
   @ApiPropertyOptional({ example: 'Info', description: 'Menu description' })
   @BlankToUndefined()
   @IsOptional()

@@ -18,6 +18,7 @@ const FIELDS = [
   'discount',
   'type',
   'new',
+  'is_available',
   'description',
   'sort',
   'category_id',

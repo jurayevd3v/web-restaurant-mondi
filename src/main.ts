@@ -1,3 +1,4 @@
+import { setDefaultResultOrder } from 'dns';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -12,26 +13,49 @@ import { UPLOAD_ROOT } from './files/files.service';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
 import { setupSwagger } from './swagger';
 
+// Tashqi so'rovlar (Telegram) uchun avval IPv4: serverda IPv6 chiqishi ishlamasligi mumkin
+setDefaultResultOrder('ipv4first');
+
 const logger = new Logger('Bootstrap');
 
 /** Zaif yoki unutilgan sozlamalar bilan ishga tushib ketmaslik uchun. */
 function assertConfig(config: ConfigService, isProd: boolean) {
   const access = config.get<string>('ACCESS_TOKEN_KEY') ?? '';
   const refresh = config.get<string>('REFRESH_TOKEN_KEY') ?? '';
-  const adminSecret = config.get<string>('ADMIN_CREATE_SECRET') ?? '';
+  const customerKey = config.get<string>('CUSTOMER_TOKEN_KEY') ?? '';
+  const partnerToken = config.get<string>('PARTNER_TEZ_YETKAZ_TOKEN') ?? '';
+  const rootPassword = config.get<string>('SUPER_ADMIN_PASSWORD') ?? '';
   const problems: string[] = [];
   if (access.length < 32)
     problems.push("ACCESS_TOKEN_KEY kamida 32 belgi bo'lishi kerak");
   if (refresh.length < 32)
     problems.push("REFRESH_TOKEN_KEY kamida 32 belgi bo'lishi kerak");
-  if (access && access === refresh)
+  if (customerKey.length < 32)
+    problems.push("CUSTOMER_TOKEN_KEY kamida 32 belgi bo'lishi kerak");
+  if (new Set([access, refresh, customerKey]).size < 3)
     problems.push(
-      "ACCESS_TOKEN_KEY va REFRESH_TOKEN_KEY bir xil bo'lmasligi kerak",
+      'ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY va CUSTOMER_TOKEN_KEY bir-biridan farq qilishi kerak',
     );
-  if (adminSecret && adminSecret.length < 16)
+  if (partnerToken && partnerToken.length < 32)
     problems.push(
-      "ADMIN_CREATE_SECRET kamida 16 belgi bo'lishi kerak (yoki bo'sh qoldiring — endpoint yopiladi)",
+      "PARTNER_TEZ_YETKAZ_TOKEN kamida 32 belgi bo'lishi kerak (yoki bo'sh — API yopiq)",
     );
+  if (isProd) {
+    if (!config.get<string>('SUPER_ADMIN_PHONE') || !rootPassword)
+      problems.push(
+        'Production rejimida SUPER_ADMIN_PHONE va SUPER_ADMIN_PASSWORD majburiy',
+      );
+    else if (
+      rootPassword.length < 10 ||
+      !/[A-Za-z]/.test(rootPassword) ||
+      !/\d/.test(rootPassword)
+    )
+      problems.push(
+        "SUPER_ADMIN_PASSWORD kamida 10 belgi, harf va raqam bo'lishi kerak",
+      );
+    if (config.get('OTP_DEV_ECHO') === 'true')
+      problems.push('OTP_DEV_ECHO production rejimida yoqilmasligi kerak');
+  }
   if (isProd && !config.get<string>('ALLOWED_ORIGINS'))
     problems.push('Production rejimida ALLOWED_ORIGINS majburiy');
   if (problems.length)
@@ -72,7 +96,11 @@ async function bootstrap() {
   );
 
   // --- So'rov tanasi hajmi cheklovi (katta JSON bilan xotirani to'ldirishga qarshi) ---
-  app.useBodyParser('json', { limit: '100kb' });
+  // Payme so'rovlari `text/json` turida keladi
+  app.useBodyParser('json', {
+    limit: '100kb',
+    type: ['application/json', 'text/json'],
+  });
   app.useBodyParser('urlencoded', {
     limit: '50kb',
     extended: false,
@@ -102,7 +130,7 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-secret'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
     exposedHeaders: ['Retry-After'],
     maxAge: 86_400,
   });

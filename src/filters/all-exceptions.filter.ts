@@ -52,6 +52,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Serverda ichki xatolik yuz berdi';
     let error = 'Internal Server Error';
+    let explicitRetryAfter: number | undefined;
 
     const name = (exception as { name?: string })?.name ?? '';
 
@@ -62,7 +63,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = body;
         error = exception.name;
       } else {
-        const b = body as { message?: string | string[]; error?: string };
+        const b = body as {
+          message?: string | string[];
+          error?: string;
+          retry_after?: number;
+        };
+        if (typeof b.retry_after === 'number')
+          explicitRetryAfter = b.retry_after;
         message = b.message ?? exception.message;
         error = b.error ?? exception.name;
       }
@@ -101,7 +108,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // body da `retry_after` (soniya) va standart `Retry-After` sarlavhasi
     let retryAfter: number | undefined;
     if (status === Number(HttpStatus.TOO_MANY_REQUESTS)) {
-      retryAfter = retryAfterSeconds(res, message);
+      retryAfter = explicitRetryAfter ?? retryAfterSeconds(res, message);
       if (retryAfter && !res.headersSent) {
         res.setHeader('Retry-After', String(retryAfter));
         if (name === 'ThrottlerException') {

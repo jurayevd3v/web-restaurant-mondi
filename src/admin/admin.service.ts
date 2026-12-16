@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  OnModuleInit,
   ForbiddenException,
   NotFoundException,
   UnauthorizedException,
@@ -24,7 +25,8 @@ import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
-import { ADMIN, SUPER_ADMIN } from './admin-roles';
+import { canManageRole, COURIER, SUPER_ADMIN } from './admin-roles';
+import { normalizeUzPhone } from '../common/phone';
 import { AuthUser } from '../decorators/current-user.decorator';
 
 const BCRYPT_ROUNDS = 12;
@@ -43,7 +45,7 @@ interface RefreshPayload {
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 @Injectable()
-export class AdminService {
+export class AdminService implements OnModuleInit {
   private readonly logger = new Logger('AdminAuth');
 
   constructor(
@@ -55,29 +57,82 @@ export class AdminService {
   ) {}
 
   /**
-   * Yangi admin. `x-admin-secret` orqali (actor yo'q) yoki SUPER_ADMIN tomonidan.
-   * Tizimda birorta SUPER_ADMIN bo'lmasa, yaratilgan admin SUPER_ADMIN bo'ladi —
-   * shunda adminlarni boshqaradigan kamida bitta akkaunt doim bor.
+   * Asosiy (root) bosh admin .env dan: SUPER_ADMIN_PHONE va SUPER_ADMIN_PASSWORD.
+   * Har ishga tushishda akkaunt borligi, roli va paroli .env ga mosligi tekshiriladi —
+   * parolni almashtirish uchun .env ni o'zgartirib, ilovani qayta ishga tushirish kifoya.
    */
-  async create(dto: AdminCreateDto, req: Request, actor?: AuthUser) {
-    if (await this.repo.findOne({ where: { phone: dto.phone } })) {
-      throw new ConflictException('Bunday login allaqachon mavjud');
+  async onModuleInit() {
+    const phone = this.rootPhone();
+    const password = this.config.get<string>('SUPER_ADMIN_PASSWORD');
+    if (!phone || !password) {
+      this.logger.warn(
+        'SUPER_ADMIN_PHONE / SUPER_ADMIN_PASSWORD sozlanmagan — root bosh admin yaratilmadi',
+      );
+      return;
     }
-    const hasSuper = await this.repo.count({ where: { role: SUPER_ADMIN } });
+    const root = await this.repo.findOne({ where: { phone } });
+    if (!root) {
+      await this.repo.create({
+        name: 'Super Admin',
+        phone,
+        hashed_password: await bcrypt.hash(password, BCRYPT_ROUNDS),
+        role: SUPER_ADMIN,
+      });
+      this.logger.warn("Root bosh admin .env bo'yicha yaratildi");
+      return;
+    }
+    const changes: Partial<Admin> = {};
+    if (root.role !== SUPER_ADMIN) changes.role = SUPER_ADMIN;
+    if (!root.is_active) changes.is_active = true;
+    if (!(await bcrypt.compare(password, root.hashed_password || DUMMY_HASH))) {
+      changes.hashed_password = await bcrypt.hash(password, BCRYPT_ROUNDS);
+      changes.hashed_refresh_token = null;
+      changes.token_version = root.token_version + 1;
+      changes.failed_attempts = 0;
+      changes.locked_until = null;
+      this.logger.warn("Root bosh admin paroli .env bo'yicha yangilandi");
+    }
+    if (Object.keys(changes).length) await root.update(changes);
+  }
+
+  /** .env dagi root bosh admin telefoni (yagona ko'rinishda) yoki null. */
+  private rootPhone(): string | null {
+    return normalizeUzPhone(this.config.get<string>('SUPER_ADMIN_PHONE'));
+  }
+
+  private isRoot(admin: Admin): boolean {
+    const phone = this.rootPhone();
+    return !!phone && admin.phone === phone;
+  }
+
+  /** Yangi xodim. Kim qaysi rolni yarata olishi: admin-roles.ts → canManageRole. */
+  async create(dto: AdminCreateDto, req: Request, actor: AuthUser) {
+    if (!canManageRole(actor.role, dto.role)) {
+      throw new ForbiddenException(
+        `Sizda ${dto.role} rolidagi xodim yaratish huquqi yo'q`,
+      );
+    }
+    if (await this.repo.findOne({ where: { phone: dto.phone } })) {
+      throw new ConflictException(
+        'Bunday telefon raqamli xodim allaqachon mavjud',
+      );
+    }
     const admin = await this.repo.create({
       name: dto.name,
       phone: dto.phone,
       hashed_password: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
-      role: hasSuper ? ADMIN : SUPER_ADMIN,
+      role: dto.role,
     });
     this.logger.warn(
-      `Admin yaratildi: id=${admin.id} rol=${admin.role} kim=${actor?.id ?? 'secret'} ip=${req.ip}`,
+      `Xodim yaratildi: id=${admin.id} rol=${admin.role} kim=${actor.id} ip=${req.ip}`,
     );
     return { message: 'Admin created', admin };
   }
 
   async login(dto: AdminLoginDto, req: Request, res: Response) {
-    const admin = await this.repo.findOne({ where: { phone: dto.phone } });
+    // Login — telefon raqam; eski (email) loginlar ham ishlayveradi
+    const login = normalizeUzPhone(dto.phone) ?? dto.phone;
+    const admin = await this.repo.findOne({ where: { phone: login } });
 
     if (admin?.locked_until && admin.locked_until > new Date()) {
       const minutes = Math.ceil(
@@ -109,6 +164,12 @@ export class AdminService {
       }
       this.logger.warn(`Login xato: ip=${req.ip}`);
       throw new UnauthorizedException("Login yoki parol noto'g'ri");
+    }
+
+    if (!admin.is_active) {
+      throw new ForbiddenException(
+        'Akkaunt bloklangan. Administratorga murojaat qiling',
+      );
     }
 
     const tokens = await this.issueTokens(admin);
@@ -161,6 +222,7 @@ export class AdminService {
         : null;
     if (
       !admin ||
+      !admin.is_active ||
       !admin.hashed_refresh_token ||
       (claimedId !== undefined && claimedId !== admin.id)
     ) {
@@ -202,48 +264,71 @@ export class AdminService {
     return { message: 'Admin logged out' };
   }
 
-  async getAll() {
-    return this.repo.findAll({ order: [['id', 'ASC']] });
+  /** SUPER_ADMIN hammani, ADMIN o'zi boshqaradigan rollarni va o'zini ko'radi. */
+  async getAll(actor: AuthUser) {
+    const admins = await this.repo.findAll({ order: [['id', 'ASC']] });
+    return admins.filter(
+      (a) => a.id === actor.id || canManageRole(actor.role, a.role),
+    );
+  }
+
+  /** Buyurtmaga biriktirish uchun faol kuryerlar (operator ham ko'radi). */
+  async getCouriers() {
+    return this.repo.findAll({
+      where: { role: COURIER, is_active: true },
+      attributes: ['id', 'name', 'phone'],
+      order: [['name', 'ASC']],
+    });
   }
 
   async getOne(id: number): Promise<Admin> {
     const admin = await this.repo.findByPk(id);
-    if (!admin) throw new NotFoundException('Admin topilmadi');
+    if (!admin) throw new NotFoundException('Xodim topilmadi');
     return admin;
   }
 
-  /** Joriy adminning o'z profili. */
+  /** O'zini yoki o'zi boshqara oladigan rolni ko'radi; aks holda 404 (borligini bildirmaydi). */
+  async getOneFor(id: number, actor: AuthUser): Promise<Admin> {
+    const admin = await this.getOne(id);
+    if (admin.id !== actor.id && !canManageRole(actor.role, admin.role)) {
+      throw new NotFoundException('Xodim topilmadi');
+    }
+    return admin;
+  }
+
+  /** Joriy xodimning o'z profili. */
   async me(actor: AuthUser) {
     return this.getOne(actor.id);
   }
 
   /**
-   * Boshqa adminni faqat SUPER_ADMIN o'chiradi. O'zini va boshqa
-   * SUPER_ADMIN ni o'chirib bo'lmaydi (oxirgi super admin yo'qolmasligi uchun).
+   * O'chirish: faqat o'zi boshqara oladigan roldagi xodimni. O'zini va root bosh
+   * adminni (.env) o'chirib bo'lmaydi.
    */
   async delete(id: number, actor: AuthUser) {
-    if (actor.role !== SUPER_ADMIN) {
-      throw new ForbiddenException("Adminni faqat bosh admin o'chira oladi");
-    }
     if (id === actor.id) {
       throw new BadRequestException("O'zingizni o'chira olmaysiz");
     }
-    const target = await this.getOne(id);
-    if (target.role === SUPER_ADMIN) {
-      throw new ForbiddenException("Bosh adminni o'chirib bo'lmaydi");
+    const target = await this.getOneFor(id, actor);
+    if (this.isRoot(target)) {
+      throw new ForbiddenException("Asosiy bosh adminni o'chirib bo'lmaydi");
     }
     await target.destroy();
-    this.logger.warn(`Admin o'chirildi: id=${id} kim=${actor.id}`);
+    this.logger.warn(
+      `Xodim o'chirildi: id=${id} rol=${target.role} kim=${actor.id}`,
+    );
     return { message: 'Admin delete' };
   }
 
   /**
    * Qoidalar:
-   * - har bir admin o'z ismi, logini va parolini o'zgartira oladi;
-   * - boshqa adminni faqat SUPER_ADMIN o'zgartiradi, boshqa SUPER_ADMIN ni hech kim;
-   * - login yoki parol o'zgarsa, so'rov yuborayotgan admin O'Z joriy parolini kiritadi
+   * - har bir xodim o'z ismi, logini va parolini o'zgartira oladi;
+   * - boshqa xodimni faqat uning rolini boshqara oladigan xodim o'zgartiradi
+   *   (SUPER_ADMIN → hamma, ADMIN → OPERATOR va COURIER);
+   * - root bosh admin logini va paroli faqat .env orqali o'zgaradi;
+   * - login yoki parol o'zgarsa, so'rov yuborayotgan xodim O'Z joriy parolini kiritadi
    *   (token o'g'irlangan bo'lsa ham akkauntni egallab bo'lmaydi);
-   * - login yoki parol o'zgarsa, egasining barcha sessiyalari bekor bo'ladi.
+   * - login/parol o'zgarsa yoki akkaunt bloklansa, egasining sessiyalari bekor bo'ladi.
    */
   async update(
     id: number,
@@ -252,18 +337,30 @@ export class AdminService {
     actor: AuthUser,
   ) {
     const isSelf = id === actor.id;
-    if (!isSelf && actor.role !== SUPER_ADMIN) {
-      throw new ForbiddenException(
-        "Boshqa adminni faqat bosh admin o'zgartira oladi",
-      );
-    }
-    const target = await this.getOne(id);
-    if (!isSelf && target.role === SUPER_ADMIN) {
-      throw new ForbiddenException("Boshqa bosh adminni o'zgartirib bo'lmaydi");
-    }
+    const target = isSelf
+      ? await this.getOne(id)
+      : await this.getOneFor(id, actor);
 
     const loginChanged = dto.phone !== undefined && dto.phone !== target.phone;
     const passwordChanged = dto.password !== undefined;
+    const activeChanged =
+      dto.is_active !== undefined && dto.is_active !== target.is_active;
+
+    if (this.isRoot(target)) {
+      if (!isSelf) {
+        throw new ForbiddenException(
+          "Asosiy bosh adminni o'zgartirib bo'lmaydi",
+        );
+      }
+      if (loginChanged || passwordChanged) {
+        throw new BadRequestException(
+          "Asosiy bosh admin logini va paroli serverdagi .env orqali o'zgartiriladi",
+        );
+      }
+    }
+    if (activeChanged && isSelf) {
+      throw new BadRequestException("O'zingizni bloklay olmaysiz");
+    }
 
     if (loginChanged || passwordChanged) {
       await this.verifyOwnPassword(actor.id, dto.current_password);
@@ -272,24 +369,29 @@ export class AdminService {
       const taken = await this.repo.findOne({
         where: { phone: dto.phone, id: { [Op.ne]: id } },
       });
-      if (taken) throw new ConflictException('Bunday login allaqachon mavjud');
+      if (taken) {
+        throw new ConflictException(
+          'Bunday telefon raqamli xodim allaqachon mavjud',
+        );
+      }
     }
 
     const changes: Partial<Admin> = {};
     if (dto.name !== undefined) changes.name = dto.name;
     if (loginChanged) changes.phone = dto.phone;
+    if (activeChanged) changes.is_active = dto.is_active;
     if (passwordChanged) {
       changes.hashed_password = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
       changes.failed_attempts = 0;
       changes.locked_until = null;
     }
-    if (loginChanged || passwordChanged) {
+    if (loginChanged || passwordChanged || (activeChanged && !dto.is_active)) {
       // Egasining barcha sessiyalari bekor bo'ladi
       changes.hashed_refresh_token = null;
       changes.token_version = target.token_version + 1;
       if (isSelf) this.clearCookie(res);
       this.logger.warn(
-        `Admin ${passwordChanged ? 'paroli' : 'logini'} o'zgartirildi: id=${id} kim=${actor.id}`,
+        `Xodim akkaunti o'zgartirildi (login/parol/blok): id=${id} kim=${actor.id}`,
       );
     }
     await target.update(changes);

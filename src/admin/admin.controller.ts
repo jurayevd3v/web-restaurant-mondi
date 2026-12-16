@@ -11,20 +11,18 @@ import {
   Put,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { Auth } from '../decorators/auth.decorator';
 import { AuthUser, CurrentUser } from '../decorators/current-user.decorator';
-import { AdminSecretGuard } from '../guards/admin-secret.guard';
 import { AdminService } from './admin.service';
 import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
-import { SUPER_ADMIN } from './admin-roles';
+import { ORDER_STAFF_ROLES, STAFF_ROLES } from './admin-roles';
 
 @ApiTags('Admin')
 @Controller('admin')
@@ -32,32 +30,19 @@ export class AdminController {
   constructor(private readonly service: AdminService) {}
 
   @ApiOperation({
-    summary: 'Admin create (bosh admin tokeni bilan)',
+    summary: 'Xodim yaratish',
     description:
-      'Faqat SUPER_ADMIN. Yangi akkaunt ADMIN roli bilan yaratiladi.',
+      'SUPER_ADMIN istalgan rolni (SUPER_ADMIN, ADMIN, OPERATOR, COURIER), ADMIN faqat OPERATOR va COURIER ni yaratadi. Login — telefon raqam.',
   })
-  @Auth(SUPER_ADMIN)
+  @Auth()
   @Throttle({ long: { limit: 10, ttl: 60_000 } })
   @Post()
-  async createBySuper(
+  async create(
     @Body() createDto: AdminCreateDto,
     @Req() req: Request,
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.create(createDto, req, user);
-  }
-
-  @ApiOperation({
-    summary: 'Admin create (x-admin-secret bilan)',
-    description:
-      "Birinchi adminni yaratish uchun. Tizimda bosh admin bo'lmasa, yaratilgan admin SUPER_ADMIN bo'ladi. ADMIN_CREATE_SECRET bo'sh bo'lsa endpoint yopiq (404).",
-  })
-  @ApiSecurity('admin-secret')
-  @Throttle({ long: { limit: 5, ttl: 60_000, blockDuration: 15 * 60_000 } })
-  @UseGuards(AdminSecretGuard)
-  @Post('create')
-  async create(@Body() createDto: AdminCreateDto, @Req() req: Request) {
-    return this.service.create(createDto, req);
   }
 
   @ApiOperation({
@@ -78,9 +63,9 @@ export class AdminController {
     return this.service.login(loginDto, req, res);
   }
 
-  @ApiOperation({ summary: 'Admin logout' })
+  @ApiOperation({ summary: 'Chiqish (barcha rollar)' })
   @HttpCode(HttpStatus.OK)
-  @Auth()
+  @Auth(...STAFF_ROLES)
   @Post('logout')
   async logout(
     @CurrentUser() user: AuthUser,
@@ -89,7 +74,7 @@ export class AdminController {
     return this.service.logout(user.id, res);
   }
 
-  @ApiOperation({ summary: 'Admin refresh token (cookie orqali)' })
+  @ApiOperation({ summary: 'Refresh token (cookie orqali)' })
   @HttpCode(HttpStatus.OK)
   @Throttle({ long: { limit: 30, ttl: 60_000 } })
   @Post('refresh')
@@ -100,7 +85,7 @@ export class AdminController {
     return this.service.refresh(req, res);
   }
 
-  @ApiOperation({ summary: 'Admin refresh token (eski manzil)' })
+  @ApiOperation({ summary: 'Refresh token (eski manzil)' })
   @HttpCode(HttpStatus.OK)
   @Throttle({ long: { limit: 30, ttl: 60_000 } })
   @Post('refresh/:id')
@@ -112,33 +97,51 @@ export class AdminController {
     return this.service.refresh(req, res, id);
   }
 
-  @ApiOperation({ summary: 'Joriy adminning profili' })
-  @Auth()
+  @ApiOperation({ summary: 'Joriy xodimning profili (barcha rollar)' })
+  @Auth(...STAFF_ROLES)
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     return this.service.me(user);
   }
 
-  @ApiOperation({ summary: 'Admin view all' })
-  @Auth()
-  @Get()
-  async getAll() {
-    return this.service.getAll();
-  }
-
-  @ApiOperation({ summary: 'Admin view by ID' })
-  @Auth()
-  @Get(':id')
-  async getOne(@Param('id', ParseIntPipe) id: number): Promise<Admin> {
-    return this.service.getOne(id);
+  @ApiOperation({
+    summary: 'Faol kuryerlar',
+    description:
+      'Buyurtmaga kuryer biriktirish uchun. OPERATOR, ADMIN, SUPER_ADMIN.',
+  })
+  @Auth(...ORDER_STAFF_ROLES)
+  @Get('couriers')
+  async getCouriers() {
+    return this.service.getCouriers();
   }
 
   @ApiOperation({
-    summary: 'Admin delete by ID',
+    summary: "Xodimlar ro'yxati",
     description:
-      "Faqat SUPER_ADMIN. O'zini va boshqa bosh adminni o'chirib bo'lmaydi.",
+      "SUPER_ADMIN hammani, ADMIN o'zini hamda OPERATOR va COURIER larni ko'radi.",
   })
-  @Auth(SUPER_ADMIN)
+  @Auth()
+  @Get()
+  async getAll(@CurrentUser() user: AuthUser) {
+    return this.service.getAll(user);
+  }
+
+  @ApiOperation({ summary: "Xodim (ID bo'yicha)" })
+  @Auth()
+  @Get(':id')
+  async getOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+  ): Promise<Admin> {
+    return this.service.getOneFor(id, user);
+  }
+
+  @ApiOperation({
+    summary: "Xodimni o'chirish",
+    description:
+      "SUPER_ADMIN istalgan xodimni, ADMIN faqat OPERATOR va COURIER ni. O'zini va asosiy bosh adminni o'chirib bo'lmaydi.",
+  })
+  @Auth()
   @Delete(':id')
   async delete(
     @Param('id', ParseIntPipe) id: number,
@@ -148,11 +151,11 @@ export class AdminController {
   }
 
   @ApiOperation({
-    summary: 'Admin update by ID',
+    summary: "Xodimni o'zgartirish",
     description:
-      "O'z akkauntini har bir admin o'zgartiradi; boshqa adminni faqat SUPER_ADMIN. Login yoki parol o'zgarganda so'rov egasining joriy paroli (current_password) majburiy va egasining sessiyalari bekor bo'ladi.",
+      "O'z akkauntini har bir xodim o'zgartiradi (barcha rollar); boshqasini faqat uning rolini boshqara oladigan xodim. Login yoki parol o'zgarganda so'rov egasining joriy paroli (current_password) majburiy.",
   })
-  @Auth()
+  @Auth(...STAFF_ROLES)
   @Throttle({ long: { limit: 10, ttl: 60_000 } })
   @Put(':id')
   async update(

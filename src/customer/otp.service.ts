@@ -1,0 +1,303 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { InjectModel } from '@nestjs/sequelize';
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import { Op } from 'sequelize';
+import { maskPhone } from '../common/phone';
+import { TelegramContact, TelegramService } from '../telegram/telegram.service';
+import { Customer } from './models/customer.model';
+import { OtpCode } from './models/otp-code.model';
+import { TelegramContactLink } from './models/telegram-contact.model';
+
+const CODE_TTL_MS = 5 * 60_000; // kod yuborilgandan keyin 5 daqiqa amal qiladi
+const LINK_WAIT_MS = 10 * 60_000; // botga ulanish uchun kutish vaqti
+const RESEND_COOLDOWN_MS = 60_000; // bitta raqamga daqiqada 1 ta kod
+const MAX_PER_HOUR = 5; // bitta raqamga soatiga 5 ta kod
+const MAX_ATTEMPTS = 5; // bitta kodga 5 ta urinish
+export const CUSTOMER_TOKEN_MINUTES = 30;
+
+export interface CustomerTokenPayload {
+  type: 'customer';
+  cid: number;
+  /** Tasdiqlangan otp_codes.id — bitta buyurtma/bron uchun "sarflanadi". */
+  oid: number;
+}
+
+@Injectable()
+export class OtpService implements OnModuleInit {
+  private readonly logger = new Logger(OtpService.name);
+
+  constructor(
+    @InjectModel(OtpCode) private readonly otps: typeof OtpCode,
+    @InjectModel(Customer) private readonly customers: typeof Customer,
+    @InjectModel(TelegramContactLink)
+    private readonly links: typeof TelegramContactLink,
+    private readonly telegram: TelegramService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+  ) {}
+
+  onModuleInit() {
+    this.telegram.onContact((contact) => this.handleContact(contact));
+  }
+
+  /** Faqat lokal ishlab chiqishda: kod javobda qaytadi (Telegram botsiz sinash uchun). */
+  private get devEcho(): boolean {
+    return (
+      this.config.get('NODE_ENV') !== 'production' &&
+      this.config.get('OTP_DEV_ECHO') === 'true'
+    );
+  }
+
+  private key(): string {
+    return this.config.getOrThrow<string>('CUSTOMER_TOKEN_KEY');
+  }
+
+  private hash(phone: string, code: string): string {
+    return createHmac('sha256', this.key())
+      .update(`${phone}:${code}`)
+      .digest('hex');
+  }
+
+  private newCode(): string {
+    return String(randomInt(0, 100_000)).padStart(5, '0');
+  }
+
+  private tooMany(message: string, seconds: number): never {
+    throw new HttpException(
+      {
+        statusCode: 429,
+        error: 'Too Many Requests',
+        message,
+        retry_after: seconds,
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
+  /**
+   * Kod so'rash. Raqam botga ulangan bo'lsa kod darhol Telegramga boradi;
+   * ulanmagan bo'lsa mijoz botni ochib kontaktini ulashadi va kod o'shanda yuboriladi.
+   */
+  async request(phone: string, ip: string) {
+    if (!this.telegram.enabled && !this.devEcho) {
+      throw new ServiceUnavailableException(
+        'Telefonni tasdiqlash xizmati vaqtincha ishlamayapti',
+      );
+    }
+
+    const since = new Date(Date.now() - 60 * 60_000);
+    const recent = await this.otps.findAll({
+      where: { phone, createdAt: { [Op.gt]: since } },
+      attributes: ['id', 'createdAt'],
+      order: [['id', 'DESC']],
+      limit: MAX_PER_HOUR,
+    });
+    const last = recent[0];
+    if (last) {
+      const wait = RESEND_COOLDOWN_MS - (Date.now() - last.createdAt.getTime());
+      if (wait > 0) {
+        const s = Math.ceil(wait / 1000);
+        this.tooMany(
+          `Kodni ${s} soniyadan so'ng qayta so'rashingiz mumkin.`,
+          s,
+        );
+      }
+    }
+    if (recent.length >= MAX_PER_HOUR) {
+      const oldest = recent[recent.length - 1];
+      const s = Math.ceil(
+        (oldest.createdAt.getTime() + 60 * 60_000 - Date.now()) / 1000,
+      );
+      this.tooMany(
+        "Juda ko'p urinish. Keyinroq qayta urinib ko'ring.",
+        Math.max(s, 60),
+      );
+    }
+
+    const link = await this.links.findByPk(phone);
+    if (link || this.devEcho) {
+      const code = this.newCode();
+      const sent = this.devEcho
+        ? true
+        : await this.telegram.sendMessage(link.chat_id, this.codeText(code));
+      if (sent) {
+        await this.otps.create({
+          phone,
+          ip,
+          code_hash: this.hash(phone, code),
+          sent_at: new Date(),
+          expires_at: new Date(Date.now() + CODE_TTL_MS),
+        });
+        return {
+          status: 'sent' as const,
+          expires_in: CODE_TTL_MS / 1000,
+          bot_url: this.telegram.botUrl,
+          ...(this.devEcho ? { dev_code: code } : {}),
+        };
+      }
+      // Bot bloklangan yoki chat yo'q — qayta ulanish kerak
+    }
+
+    await this.otps.create({
+      phone,
+      ip,
+      code_hash: null,
+      expires_at: new Date(Date.now() + LINK_WAIT_MS),
+    });
+    return {
+      status: 'telegram_required' as const,
+      expires_in: LINK_WAIT_MS / 1000,
+      bot_url: this.telegram.botUrl,
+    };
+  }
+
+  private codeText(code: string): string {
+    return `Mondi Cafe tasdiqlash kodi: ${code}\n\nKod 5 daqiqa amal qiladi. Uni hech kimga bermang — xodimlarimiz kodni so'ramaydi.`;
+  }
+
+  /** Mijoz botda o'z kontaktini ulashdi: raqam ↔ chat bog'lanadi, kutayotgan kod yuboriladi. */
+  private async handleContact(contact: TelegramContact): Promise<string> {
+    await this.links.upsert({
+      phone: contact.phone,
+      chat_id: contact.chatId,
+      user_id: contact.userId,
+      username: contact.username,
+      first_name: contact.firstName,
+    });
+    this.logger.log(`Telegram ulandi: ${maskPhone(contact.phone)}`);
+
+    const pending = await this.otps.findOne({
+      where: {
+        phone: contact.phone,
+        code_hash: null,
+        verified_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+      order: [['id', 'DESC']],
+    });
+    if (!pending) {
+      return 'Raqamingiz tasdiqlandi ✅\n\nEndi saytda buyurtma berayotganda tasdiqlash kodi shu yerga keladi.';
+    }
+    const code = this.newCode();
+    await pending.update({
+      code_hash: this.hash(contact.phone, code),
+      sent_at: new Date(),
+      expires_at: new Date(Date.now() + CODE_TTL_MS),
+      attempts: 0,
+    });
+    return `Raqamingiz tasdiqlandi ✅\n\n${this.codeText(code)}`;
+  }
+
+  /** Kodni tekshiradi va 30 daqiqalik mijoz tokenini beradi. */
+  async verify(phone: string, code: string) {
+    const otp = await this.otps.findOne({
+      where: {
+        phone,
+        code_hash: { [Op.ne]: null },
+        verified_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+      order: [['id', 'DESC']],
+    });
+    if (!otp) {
+      throw new BadRequestException(
+        "Kod topilmadi yoki muddati tugagan. Yangi kod so'rang.",
+      );
+    }
+    if (otp.attempts >= MAX_ATTEMPTS) {
+      throw new BadRequestException("Urinishlar tugadi. Yangi kod so'rang.");
+    }
+    // Avval urinish sanaladi — parallel so'rovlar bilan limitni aylanib o'tib bo'lmaydi
+    const used = otp.attempts + 1;
+    await this.otps.increment('attempts', { where: { id: otp.id } });
+
+    const expected = Buffer.from(otp.code_hash, 'hex');
+    const given = Buffer.from(this.hash(phone, code), 'hex');
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
+      const left = MAX_ATTEMPTS - used;
+      throw new BadRequestException(
+        left > 0
+          ? `Kod noto'g'ri. Yana ${left} ta urinish qoldi.`
+          : "Kod noto'g'ri. Urinishlar tugadi, yangi kod so'rang.",
+      );
+    }
+
+    const [updated] = await this.otps.update(
+      { verified_at: new Date() },
+      { where: { id: otp.id, verified_at: null } },
+    );
+    if (!updated)
+      throw new BadRequestException(
+        "Kod allaqachon ishlatilgan. Yangi kod so'rang.",
+      );
+
+    const [customer] = await this.customers.findOrCreate({
+      where: { phone },
+      defaults: { phone },
+    });
+    if (customer.is_blocked) {
+      throw new ForbiddenException(
+        "Buyurtma berish imkoniyati cheklangan. Kafe bilan bog'laning.",
+      );
+    }
+
+    const payload: CustomerTokenPayload = {
+      type: 'customer',
+      cid: customer.id,
+      oid: otp.id,
+    };
+    const customer_token = await this.jwt.signAsync(payload, {
+      secret: this.key(),
+      expiresIn: `${CUSTOMER_TOKEN_MINUTES}m`,
+      algorithm: 'HS256',
+    });
+    return {
+      customer_token,
+      expires_in: CUSTOMER_TOKEN_MINUTES * 60,
+      customer: {
+        id: customer.id,
+        phone: customer.phone,
+        full_name: customer.full_name,
+      },
+    };
+  }
+
+  /**
+   * Tasdiqni bitta buyurtma/bron uchun "sarflaydi". false — allaqachon sarflangan:
+   * mijoz har bir yangi buyurtma oldidan telefonini qayta tasdiqlaydi.
+   */
+  async consume(
+    otpId: number,
+    transaction?: import('sequelize').Transaction,
+  ): Promise<boolean> {
+    const [updated] = await this.otps.update(
+      { consumed_at: new Date() },
+      {
+        where: { id: otpId, verified_at: { [Op.ne]: null }, consumed_at: null },
+        transaction,
+      },
+    );
+    return updated === 1;
+  }
+
+  /** Mijozga Telegram orqali xabar (raqam botga ulangan bo'lsa). Kutilmaydi. */
+  notifyCustomer(phone: string, text: string) {
+    void this.links
+      .findByPk(phone)
+      .then((link) =>
+        link ? this.telegram.sendMessage(link.chat_id, text) : false,
+      )
+      .catch(() => undefined);
+  }
+}

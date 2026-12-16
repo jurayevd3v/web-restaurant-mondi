@@ -11,10 +11,10 @@ const STATEMENTS = [
   `ALTER TABLE "admin" ADD COLUMN IF NOT EXISTS "token_version" INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE "admin" ADD COLUMN IF NOT EXISTS "failed_attempts" INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE "admin" ADD COLUMN IF NOT EXISTS "locked_until" TIMESTAMP WITH TIME ZONE`,
-  // Bosh admin bo'lmasa, eng birinchi (eng eski) admin bosh admin bo'ladi
-  `UPDATE "admin" SET "role" = 'SUPER_ADMIN'
-     WHERE "id" = (SELECT min("id") FROM "admin")
-       AND NOT EXISTS (SELECT 1 FROM "admin" WHERE "role" = 'SUPER_ADMIN')`,
+  `ALTER TABLE "admin" ADD COLUMN IF NOT EXISTS "is_active" BOOLEAN NOT NULL DEFAULT true`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "admin_phone_uidx" ON "admin" ("phone")`,
+  // Stop-list: vaqtincha tugagan taomni menyudan o'chirmasdan buyurtmaga yopish
+  `ALTER TABLE "menu" ADD COLUMN IF NOT EXISTS "is_available" BOOLEAN NOT NULL DEFAULT true`,
   `CREATE INDEX IF NOT EXISTS "menu_category_id_idx" ON "menu" ("category_id")`,
   `CREATE INDEX IF NOT EXISTS "comments_target_idx" ON "comments" ("target_type", "target_id")`,
   `CREATE INDEX IF NOT EXISTS "comments_created_at_idx" ON "comments" ("createdAt")`,

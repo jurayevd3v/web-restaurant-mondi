@@ -24,3 +24,19 @@ cd /root/mondi-backend && git pull && npm ci --omit=dev && npm run build && pm2 
 ```
 
 Firewall: `ufw` — faqat 22, 80, 443.
+
+## Buyurtma tizimi uchun sozlamalar
+
+To'liq ro'yxat: `.env.example`. Productionda majburiy: `CUSTOMER_TOKEN_KEY`, `SUPER_ADMIN_PHONE`, `SUPER_ADMIN_PASSWORD`.
+
+| Nima | Qanday yoqiladi |
+|---|---|
+| Telefonni tasdiqlash (OTP) | @BotFather da bot oching, tokenni `TELEGRAM_BOT_TOKEN` ga yozing. Token bo'lmasa buyurtma berib bo'lmaydi (503) |
+| Xodimlarga xabar | Botni xodimlar guruhiga qo'shing, guruh ID sini `TELEGRAM_ORDERS_CHAT_ID` ga yozing |
+| Payme | `PAYME_MERCHANT_ID`, `PAYME_KEY`. Payme kabinetida callback: `https://dev.mondicafe.uz/api/payments/payme`, hisob maydoni: `order_id` |
+| Click | `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY`. Prepare: `.../api/payments/click/prepare`, Complete: `.../api/payments/click/complete` |
+| Tez Yetkaz | `PARTNER_TEZ_YETKAZ_TOKEN` (`openssl rand -hex 32`). Hujjat: `docs/TEZ_YETKAZ_API.md` |
+
+Har bir o'zgarishdan keyin: `pm2 restart root --update-env`.
+
+Hujjatlar: `docs/FRONTEND_TZ.md` (frontend uchun), `docs/TEZ_YETKAZ_API.md` (hamkor uchun).
