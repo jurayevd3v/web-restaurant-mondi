@@ -7,7 +7,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/sequelize';
@@ -20,6 +19,7 @@ import { paginated, toPage } from '../common/pagination';
 import { maskPhone } from '../common/phone';
 import { distanceKm, isWithinWorkHours } from '../common/work-hours';
 import { AuthCustomer } from '../customer/customer-auth.guard';
+import { CustomerAddress } from '../customer/models/customer-address.model';
 import { Customer } from '../customer/models/customer.model';
 import { OtpService } from '../customer/otp.service';
 import { AuthUser } from '../decorators/current-user.decorator';
@@ -79,6 +79,8 @@ export class OrdersService {
     @InjectModel(Menu) private readonly menus: typeof Menu,
     @InjectModel(Admin) private readonly staff: typeof Admin,
     @InjectModel(Customer) private readonly customers: typeof Customer,
+    @InjectModel(CustomerAddress)
+    private readonly addresses: typeof CustomerAddress,
     private readonly sequelize: Sequelize,
     private readonly otp: OtpService,
     private readonly telegram: TelegramService,
@@ -197,9 +199,8 @@ export class OrdersService {
   // ======================= Yaratish =======================
 
   /**
-   * Saytdan buyurtma. Telefon OTP bilan tasdiqlangan bo'lishi shart; bitta tasdiq
-   * bitta buyurtmaga sarflanadi. `transaction` berilsa (bron bilan birga) tasdiq
-   * tashqarida sarflanadi.
+   * Saytdan buyurtma: tizimga kirgan (telefoni tasdiqlangan) mijoz beradi.
+   * `transaction` berilsa — bron bilan bitta tranzaksiyada yaratiladi.
    */
   async createFromSite(
     customer: AuthCustomer,
@@ -224,7 +225,25 @@ export class OrdersService {
         ? new Date(dto.scheduled_at)
         : null
       : this.assertSchedule(dto);
-    if (delivery) this.assertDeliveryZone(dto.lat, dto.lng);
+    // Ism: so'rovda yoki profilda bo'lishi kerak
+    const fullName = (dto.full_name ?? customer.full_name ?? '').trim();
+    if (fullName.length < 2) {
+      throw new BadRequestException('Ismingizni kiriting (full_name)');
+    }
+    // Manzil: saqlangan manzil (faqat o'ziniki) yoki so'rovdagi manzil
+    let place: { address: string; lat: number; lng: number } | null = null;
+    if (delivery) {
+      if (dto.address_id !== undefined) {
+        const saved = await this.addresses.findOne({
+          where: { id: dto.address_id, customer_id: customer.id },
+        });
+        if (!saved) throw new BadRequestException('Saqlangan manzil topilmadi');
+        place = { address: saved.address, lat: saved.lat, lng: saved.lng };
+      } else {
+        place = { address: dto.address.trim(), lat: dto.lat, lng: dto.lng };
+      }
+      this.assertDeliveryZone(place.lat, place.lng);
+    }
 
     const active = await this.orders.count({
       where: { customer_id: customer.id, status: ACTIVE_STATUSES },
@@ -237,11 +256,6 @@ export class OrdersService {
     }
 
     const run = async (t: Transaction) => {
-      if (!opts.transaction && !(await this.otp.consume(customer.otpId, t))) {
-        throw new UnauthorizedException(
-          'Har bir buyurtma oldidan telefon raqamni qayta tasdiqlash kerak',
-        );
-      }
       const priced = await this.priceItems(dto.items, t);
       const itemsTotal = priced.reduce((s, i) => s + i.price * i.quantity, 0);
       const deliveryFee = delivery
@@ -260,11 +274,11 @@ export class OrdersService {
           customer_id: customer.id,
           type: dto.type,
           status: OrderStatus.PENDING,
-          customer_name: dto.full_name.trim(),
+          customer_name: fullName,
           customer_phone: customer.phone,
-          address: delivery ? dto.address.trim() : null,
-          lat: delivery ? dto.lat : null,
-          lng: delivery ? dto.lng : null,
+          address: place?.address ?? null,
+          lat: place?.lat ?? null,
+          lng: place?.lng ?? null,
           scheduled_at: scheduledAt,
           comment: dto.comment?.trim() || null,
           payment_method: dto.payment_method,
@@ -281,7 +295,7 @@ export class OrdersService {
       );
       await this.log(order, { type: 'customer', id: customer.id }, null, t);
       await this.customers.update(
-        { full_name: dto.full_name.trim() },
+        { full_name: fullName },
         { where: { id: customer.id }, transaction: t },
       );
       return order;
@@ -296,6 +310,10 @@ export class OrdersService {
         `Yangi buyurtma #${order.id} (${order.type}, ${order.total} so'm, ${maskPhone(order.customer_phone)})`,
       );
       // Onlayn to'lovli buyurtma to'langach xodimlarga xabar qilinadi
+      this.otp.notifyCustomer(
+        order.customer_phone,
+        `Buyurtma №${order.id} qabul qilindi — ${money(order.total)}.\n\nAgar bu buyurtmani siz bermagan bo'lsangiz, saytdagi profilingizda «Barcha qurilmalardan chiqish» ni bosing va kafega qo'ng'iroq qiling.`,
+      );
       if (!ONLINE_METHODS.includes(order.payment_method)) {
         void this.notifyStaff(order.id, 'Yangi buyurtma');
         this.realtime.order('order:new', order, 'created');

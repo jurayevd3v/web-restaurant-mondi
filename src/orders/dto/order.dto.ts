@@ -56,16 +56,34 @@ export class CreateOrderDto {
   @Type(() => OrderItemDto)
   items: OrderItemDto[];
 
-  @ApiProperty({ example: 'Ali Valiyev', description: 'F.I.O.' })
+  @ApiPropertyOptional({
+    example: 'Ali Valiyev',
+    description: 'F.I.O. Yuborilmasa profildagi ism olinadi',
+  })
+  @IsOptional()
   @IsString()
   @MinLength(2)
   @MaxLength(150)
-  full_name: string;
+  full_name?: string;
+
+  @ApiPropertyOptional({
+    example: 3,
+    description:
+      'Saqlangan manzil ID si (GET /customer/me → addresses). Berilsa address/lat/lng shart emas',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  address_id?: number;
 
   @ApiPropertyOptional({
     description: 'Yozma manzil (yetkazib berishda majburiy)',
   })
-  @ValidateIf((o) => o.type === OrderType.DELIVERY || o.address !== undefined)
+  @ValidateIf(
+    (o) =>
+      (o.type === OrderType.DELIVERY && o.address_id === undefined) ||
+      o.address !== undefined,
+  )
   @IsString()
   @MinLength(5)
   @MaxLength(500)
@@ -75,7 +93,11 @@ export class CreateOrderDto {
     example: 40.4897,
     description: 'Kenglik (yetkazib berishda majburiy)',
   })
-  @ValidateIf((o) => o.type === OrderType.DELIVERY || o.lat !== undefined)
+  @ValidateIf(
+    (o) =>
+      (o.type === OrderType.DELIVERY && o.address_id === undefined) ||
+      o.lat !== undefined,
+  )
   @IsLatitude()
   lat?: number;
 
@@ -83,7 +105,11 @@ export class CreateOrderDto {
     example: 68.7842,
     description: 'Uzunlik (yetkazib berishda majburiy)',
   })
-  @ValidateIf((o) => o.type === OrderType.DELIVERY || o.lng !== undefined)
+  @ValidateIf(
+    (o) =>
+      (o.type === OrderType.DELIVERY && o.address_id === undefined) ||
+      o.lng !== undefined,
+  )
   @IsLongitude()
   lng?: number;
 

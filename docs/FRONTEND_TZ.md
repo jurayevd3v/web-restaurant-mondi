@@ -1,6 +1,6 @@
 # Mondi Cafe — frontend uchun texnik topshiriq
 
-Backend yangilandi: buyurtma, stol band qilish, telefonni Telegram orqali tasdiqlash, onlayn to'lov, xodimlar uchun 4 ta rol, real-time (Socket.IO). Bu hujjat frontendda nima qilish kerakligini va har bir so'rovning aniq ko'rinishini beradi.
+Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bilan kirish), onlayn to'lov, xodimlar uchun 4 ta rol, real-time (Socket.IO). Bu hujjat frontendda nima qilish kerakligini va har bir so'rovning aniq ko'rinishini beradi.
 
 - API manzili: `https://dev.mondicafe.uz/api`
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
@@ -21,7 +21,7 @@ Ikki alohida ish bor: **A — sayt (mijoz)** va **B — xodimlar paneli**.
 | Kod | Ma'nosi | Frontendda |
 |---|---|---|
 | 400 | So'rov noto'g'ri | `message` ni foydalanuvchiga ko'rsatish (matnlar o'zbekcha, tayyor) |
-| 401 | Token yo'q, eskirgan yoki tasdiq sarflangan | Mijoz: telefonni qayta tasdiqlash. Xodim: login sahifasi |
+| 401 | Token yo'q, eskirgan yoki sessiya yopilgan | Mijoz: tokenni o'chirib, kirish oynasini ochish. Xodim: login sahifasi |
 | 403 | Ruxsat yo'q yoki akkaunt bloklangan | `message` ni ko'rsatish |
 | 404 | Topilmadi | |
 | 409 | Holat boshqa xodim tomonidan o'zgartirilgan | Ma'lumotni qayta yuklash |
@@ -33,7 +33,7 @@ Ikki alohida ish bor: **A — sayt (mijoz)** va **B — xodimlar paneli**.
 
 | Token | Kim uchun | Qayerdan | Muddati |
 |---|---|---|---|
-| `customer_token` | sayt mijozi | `POST /customer/otp/verify` | 30 daqiqa |
+| `customer_token` | sayt mijozi | `POST /customer/otp/verify` | 30 kun (sayt ochilganda uzaytiriladi) |
 | `access_token` | xodim | `POST /admin/login` | 12 soat |
 
 Ikkalasi ham `Authorization: Bearer <token>` sarlavhasida yuboriladi.
@@ -42,9 +42,21 @@ Ikkalasi ham `Authorization: Bearer <token>` sarlavhasida yuboriladi.
 
 # A. Sayt (mijoz)
 
-## A1. Telefonni tasdiqlash (Telegram bot, 5 xonali kod)
+## A1. Kirish: telefon + Telegram kodi
 
-**Asosiy qoida: har bir buyurtma va har bir bron oldidan telefon qayta tasdiqlanadi.** Bitta tasdiq bitta buyurtmaga (yoki bitta bronga) sarflanadi. Tokenni `localStorage` da uzoq saqlash foyda bermaydi — `sessionStorage` yoki xotira yetarli.
+Mijoz saytga **bir marta** kiradi: telefonini yozadi, Telegram botdan kelgan 5 xonali kodni kiritadi. Shundan keyin shu brauzerda **30 kun** tizimda qoladi — buyurtma va bronlar kodsiz beriladi. Parol yo'q.
+
+Kod qayta so'raladigan holatlar:
+
+- yangi qurilma yoki brauzer;
+- 30 kun davomida saytga kirmagan bo'lsa;
+- mijoz o'zi chiqib ketgan bo'lsa;
+- raqam boshqa Telegram akkauntga o'tgan bo'lsa (raqam egasi almashgan) — barcha eski kirishlar avtomatik yopiladi;
+- kafe mijozni bloklagan bo'lsa (qayta kira olmaydi).
+
+`customer_token` ni **`localStorage`** da saqlang (masalan `mondi-customer-token`).
+
+**Qachon kirish oynasini ko'rsatish kerak:** «Buyurtma berish», «Stol band qilish» bosilganda yoki «Profil» ochilganda token bo'lmasa. Menyu va savat kirishsiz ishlayveradi. Kirgandan keyin mijoz qayerda bo'lsa (masalan checkout), o'sha yerga qaytaring — formadagi ma'lumot va savat yo'qolmasin.
 
 ### 1-qadam. Kod so'rash
 
@@ -89,18 +101,25 @@ Javob:
 ```json
 {
   "customer_token": "eyJ...",
-  "expires_in": 1800,
+  "expires_in": 2592000,
   "customer": { "id": 12, "phone": "+998901234567", "full_name": "Ali Valiyev" }
 }
 ```
 
-- `customer.full_name` avvalgi buyurtmadan qolgan ism — formaga oldindan qo'ying.
+- Tokenni `localStorage` ga yozing.
+- `customer.full_name` bo'sh (`null`) bo'lsa — bu yangi mijoz: keyingi qadamda ismini so'rang va `PUT /customer/me` bilan saqlang (A6).
 - Kod noto'g'ri bo'lsa 400 va «Yana N ta urinish qoldi». Bitta kodga 5 ta urinish; tugasa yangi kod so'raladi.
+- Bloklangan mijoz: 403 «Buyurtma berish imkoniyati cheklangan» — `message` ni ko'rsating.
+
+### Sessiyani saqlab turish
+
+- **Sayt ochilganda** token bo'lsa, `POST /customer/session/refresh` ni bir marta chaqiring (tanasi bo'sh). Javobdagi yangi `customer_token` ni saqlang — muddat yana 30 kunga suriladi. Kuniga bir martadan ko'p chaqirish shart emas.
+- **Istalgan so'rovda 401** kelsa — tokenni o'chiring va «Qayta kiring» deb kirish oynasini oching. Bu sessiya muddati tugagan, mijoz boshqa qurilmadan hamma joydan chiqqan yoki raqam egasi almashgan degani.
 
 ### Yordamchi so'rovlar
 
 - `GET /customer/telegram` → `{ "enabled": true, "bot_url": "..." }`. `enabled: false` bo'lsa tasdiqlash ishlamayapti — buyurtma tugmasi o'rniga telefon raqamini ko'rsating.
-- `GET /customer/me` (customer_token) → joriy mijoz.
+- Profil, manzillar, chiqish — A6 bo'limida.
 
 ## A2. Buyurtma berish
 
@@ -113,10 +132,7 @@ Javob:
     { "menu_id": 36, "quantity": 2 },
     { "menu_id": 86, "quantity": 1 }
   ],
-  "full_name": "Ali Valiyev",
-  "address": "Guliston sh., 4-mikrorayon, 12-uy, 5-xonadon",
-  "lat": 40.4950,
-  "lng": 68.7900,
+  "address_id": 3,
   "scheduled_at": "2026-12-20T19:30:00+05:00",
   "payment_method": "cash",
   "comment": "Piyozsiz, domofonga qo'ng'iroq qiling",
@@ -128,15 +144,18 @@ Javob:
 |---|---|---|
 | `type` | `delivery` \| `pickup` \| `dine_in` | Yetkazib berish / olib ketish / kafeda |
 | `items` | 1–50 ta satr | **Faqat `menu_id` va `quantity` (1–50).** Narx va nom yuborilmaydi — backend menyudan oladi |
-| `full_name` | 2–150 belgi | F.I.O. |
-| `address` | 5–500 belgi | Faqat `delivery` da, majburiy |
-| `lat`, `lng` | son | Faqat `delivery` da, **majburiy** |
+| `full_name` | 2–150 belgi | Ixtiyoriy. Yuborilmasa profildagi ism olinadi (profilda ham bo'lmasa — 400) |
+| `address_id` | son | Saqlangan manzil (A6). Berilsa `address`, `lat`, `lng` yuborilmaydi |
+| `address` | 5–500 belgi | Yangi manzil. Faqat `delivery` da, `address_id` berilmasa majburiy |
+| `lat`, `lng` | son | Yangi manzil koordinatasi. Faqat `delivery` da, `address_id` berilmasa **majburiy** |
 | `scheduled_at` | ISO vaqt | Yuborilmasa — «imkon qadar tezroq». Kamida 20 daqiqa keyin, ko'pi bilan 7 kun |
 | `payment_method` | `cash` \| `card_on_delivery` \| `payme` \| `click` | |
 | `comment` | 500 belgigacha | |
 | `website` | bo'sh | Botlarga qarshi yashirin maydon. Bo'sh yuboring yoki umuman yubormang |
 
-**Yangi talab — xaritadan joy tanlash.** Yetkazib berishda yozma manzildan tashqari `lat`/`lng` majburiy. Formaga xarita qo'shing (Yandex Maps yoki Leaflet): mijoz nuqtani qo'yadi yoki «Mening joylashuvim» tugmasi bilan `navigator.geolocation` dan oladi. Kafedan 20 km dan uzoq nuqta rad etiladi (400).
+**Manzil tanlash.** Checkout'da mijozning saqlangan manzillarini (`GET /customer/me` → `addresses`) ro'yxat qilib ko'rsating va `address_id` yuboring. «Yangi manzil» tanlansa — yozma manzil va xaritadan nuqta (`address`, `lat`, `lng`), yonida «Manzilni saqlash» belgisi: belgilansa, buyurtmadan oldin `POST /customer/addresses` bilan saqlang.
+
+**Xaritadan joy tanlash.** Yangi manzilda yozma manzildan tashqari `lat`/`lng` majburiy. Formaga xarita qo'shing (Yandex Maps yoki Leaflet): mijoz nuqtani qo'yadi yoki «Mening joylashuvim» tugmasi bilan `navigator.geolocation` dan oladi. Kafedan 20 km dan uzoq nuqta rad etiladi (400).
 
 **To'lov usullari.** Sahifa ochilganda `GET /payments/methods` so'rang:
 
@@ -187,7 +206,8 @@ Buyurtma yaratilgach:
 - Menyudagi taomda yangi `is_available` maydoni bor. `false` bo'lsa «Savatga» tugmasini o'chirib, «Hozircha yo'q» deb yozing.
 - Mijozda 3 ta tugallanmagan buyurtma bo'lsa, yangisi qabul qilinmaydi (429).
 - Kafe yopiq paytda «hozir» buyurtma qabul qilinmaydi (400) — «Belgilangan vaqtga» variantini taklif qiling.
-- 401 «Har bir buyurtma oldidan telefon raqamni qayta tasdiqlash kerak» — tasdiqlash oynasini qayta oching, forma ma'lumotlarini saqlab qoling.
+- 401 — sessiya yopilgan: kirish oynasini oching, forma ma'lumotlari va savatni saqlab qoling, kirgach buyurtmani qayta yuboring.
+- Buyurtma yaratilishi bilan mijozning Telegramiga «Buyurtma №… qabul qilindi» xabari boradi — begona odam uning nomidan buyurtma bersa, mijoz darhol biladi.
 
 ## A3. Buyurtmani kuzatish sahifasi
 
@@ -205,21 +225,20 @@ Holat o'zgarishi haqida mijozga Telegram bot ham xabar yuboradi.
 
 ## A4. Mening buyurtmalarim
 
-Telefon tasdiqlangach (customer_token bilan):
+Kirgan mijoz uchun (customer_token):
 
 - `GET /orders/my` — oxirgi 50 ta buyurtma (massiv, `order` ko'rinishida).
 - `GET /orders/my/{id}` — bitta buyurtma.
 - `POST /orders/my/{id}/cancel` — tanasi `{}` yoki `{ "reason": "..." }`. Faqat `can_cancel: true` bo'lganda (kutilmoqda va to'lanmagan).
 
-Checkout sahifasida tasdiqdan keyin «Avvalgi buyurtmalaringiz» blokini ko'rsating va «Qayta buyurtma» tugmasi bilan o'sha taomlarni savatga qo'shing. Alohida «Mening buyurtmalarim» sahifasi uchun ham avval telefon tasdiqlanadi.
+Har bir buyurtmada «Qayta buyurtma» tugmasi bo'lsin: o'sha taomlarni savatga qo'shadi (`is_available: false` bo'lganlarini tashlab, mijozga aytib).
 
 ## A5. Stol band qilish
 
-`POST /reservations` (customer_token; bu ham bitta tasdiqni sarflaydi)
+`POST /reservations` (customer_token)
 
 ```json
 {
-  "full_name": "Ali Valiyev",
   "reserved_at": "2026-12-20T19:00:00+05:00",
   "guests": 4,
   "comment": "Deraza yonidagi stol, tug'ilgan kun",
@@ -229,6 +248,7 @@ Checkout sahifasida tasdiqdan keyin «Avvalgi buyurtmalaringiz» blokini ko'rsat
 ```
 
 - `reserved_at` — 30 daqiqalik oraliqda (19:00, 19:30), ish vaqti ichida (07:00–00:00), kamida 30 daqiqa keyin, ko'pi bilan 30 kun oldinga.
+- `full_name` ixtiyoriy — yuborilmasa profildagi ism olinadi.
 - `guests` — 1 dan 50 gacha.
 - `items` ixtiyoriy: berilsa taomlar oldindan buyurtma qilinadi (kafeda, shu vaqtga, to'lov joyida) va javobda `order_id` keladi.
 
@@ -239,7 +259,53 @@ Bron holatlari: `pending` (kutilmoqda) → `confirmed` (tasdiqlandi) → `comple
 - `GET /reservations/my` — mening bronlarim.
 - `POST /reservations/my/{id}/cancel` — bekor qilish.
 
-Hozirgi bron formasiga telefonni tasdiqlash qadamini qo'shing. Tasdiqdan keyin telefon maydoni o'zgarmasin: bron tasdiqlangan raqamga yoziladi.
+Hozirgi bron formasidagi «Ism» va «Telefon» maydonlari o'rniga: mijoz kirmagan bo'lsa — «Band qilish» bosilganda kirish oynasi; kirgan bo'lsa — ism va telefon profildan olinadi (telefonni o'zgartirib bo'lmaydi, bron mijoz raqamiga yoziladi).
+
+## A6. Profil
+
+Yangi sahifa: `/{til}/profile` (kirgan mijoz uchun). Bo'limlar: «Ma'lumotlarim», «Manzillarim», «Buyurtmalarim» (A4), «Bronlarim» (A5), «Qurilmalar», «Chiqish».
+
+### Ma'lumotlarim
+
+`GET /customer/me`
+
+```json
+{
+  "id": 12,
+  "phone": "+998901234567",
+  "full_name": "Ali Valiyev",
+  "phone_verified": true,
+  "telegram_username": "ali_v",
+  "addresses": [
+    { "id": 3, "title": "Uy", "address": "Guliston sh., 4-mikrorayon, 12-uy", "lat": 40.495, "lng": 68.79 }
+  ],
+  "created_at": "2026-12-18T11:43:43.685Z"
+}
+```
+
+- `PUT /customer/me` — `{ "full_name": "Ali Valiyev" }` (2–150 belgi). Javob — yangilangan profil.
+- Telefonni o'zgartirib bo'lmaydi: boshqa raqam — boshqa akkaunt (chiqib, yangi raqam bilan kiriladi).
+
+### Manzillarim (ko'pi bilan 10 ta)
+
+| So'rov | Tanasi |
+|---|---|
+| `POST /customer/addresses` | `{ "title": "Uy", "address": "...", "lat": 40.495, "lng": 68.79 }` |
+| `PUT /customer/addresses/{id}` | xuddi shunday (hamma maydon) |
+| `DELETE /customer/addresses/{id}` | — |
+
+`title` 1–50 belgi («Uy», «Ish», «Onam»), `address` 5–500 belgi. Tahrirlashda ham xaritadan nuqta tanlanadi.
+
+### Qurilmalar va chiqish
+
+- `GET /customer/sessions` → `[{ "id", "user_agent", "last_used_at", "created_at", "current" }]`. Joriy qurilmani `current: true` bilan belgilang. `user_agent` dan brauzer va tizim nomini qisqa ko'rsating («Chrome, Android»).
+- `DELETE /customer/sessions/{id}` — boshqa qurilmani chiqarish.
+- `POST /customer/logout` — `{}` shu qurilmadan chiqish; `{ "all": true }` — **barcha qurilmalardan chiqish** (telefon yo'qolsa yoki begona buyurtma ko'rilsa). Ikkala holda ham tokenni `localStorage` dan o'chiring.
+
+### Sayt shapkasi
+
+- Kirmagan: «Kirish» tugmasi.
+- Kirgan: mijoz ismi (yoki telefon) va profilga havola.
 
 ---
 
@@ -470,9 +536,12 @@ Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniya
 
 **Sayt**
 
-- [ ] Yangi raqam: bot havolasi ochiladi, kontakt ulashilgach kod keladi, kod bilan buyurtma beriladi.
+- [ ] Yangi raqam: bot havolasi ochiladi, kontakt ulashilgach kod keladi, kirgach ism so'raladi.
 - [ ] Tanish raqam: kod darhol Telegramga keladi.
-- [ ] Ikkinchi buyurtma oldidan telefon qayta so'raladi; forma ma'lumotlari saqlanadi.
+- [ ] Kirgandan keyin ketma-ket bir nechta buyurtma va bron kod so'ramasdan beriladi; sahifa yopilib ochilsa ham tizimda qoladi.
+- [ ] Sayt ochilganda `session/refresh` chaqiriladi; 401 da kirish oynasi ochiladi va savat saqlanadi.
+- [ ] Profil: ism o'zgaradi, manzil qo'shiladi/o'zgaradi/o'chadi, checkout'da saqlangan manzil tanlanadi.
+- [ ] «Barcha qurilmalardan chiqish» ishlaydi; boshqa brauzerda ham 401 keladi.
 - [ ] Yetkazib berishda xaritadan nuqta tanlamasdan yuborib bo'lmaydi.
 - [ ] `is_available: false` taomni savatga qo'shib bo'lmaydi.
 - [ ] 429 da tugma o'chadi va sanoq ko'rsatiladi.

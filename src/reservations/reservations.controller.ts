@@ -13,7 +13,6 @@ import {
   Patch,
   Post,
   Query,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -69,11 +68,15 @@ const PAGE_SIZE = 20;
 const MAX_ACTIVE_PER_CUSTOMER = 3;
 
 class CreateReservationDto {
-  @ApiProperty({ example: 'Ali Valiyev' })
+  @ApiPropertyOptional({
+    example: 'Ali Valiyev',
+    description: 'Yuborilmasa profildagi ism olinadi',
+  })
+  @IsOptional()
   @IsString()
   @MinLength(2)
   @MaxLength(150)
-  full_name: string;
+  full_name?: string;
 
   @ApiProperty({
     example: '2026-12-20T19:00:00+05:00',
@@ -184,16 +187,16 @@ export class ReservationsService {
       );
     }
 
+    const fullName = (dto.full_name ?? customer.full_name ?? '').trim();
+    if (fullName.length < 2) {
+      throw new BadRequestException('Ismingizni kiriting (full_name)');
+    }
+
     const reservation = await this.sequelize.transaction(async (t) => {
-      if (!(await this.otp.consume(customer.otpId, t))) {
-        throw new UnauthorizedException(
-          'Har bir bron oldidan telefon raqamni qayta tasdiqlash kerak',
-        );
-      }
       const r = await this.repo.create(
         {
           customer_id: customer.id,
-          customer_name: dto.full_name.trim(),
+          customer_name: fullName,
           customer_phone: customer.phone,
           reserved_at: at,
           guests: dto.guests,
@@ -208,7 +211,7 @@ export class ReservationsService {
           {
             type: OrderType.DINE_IN,
             items: dto.items,
-            full_name: dto.full_name,
+            full_name: fullName,
             scheduled_at: at.toISOString(),
             payment_method: PaymentMethod.CASH,
             comment: `Bron №${r.id}`,
@@ -335,7 +338,7 @@ export class ReservationsController {
   @ApiOperation({
     summary: 'Stol band qilish',
     description:
-      '`customer_token` kerak; bitta tasdiq bitta bronga sarflanadi. Vaqt 30 daqiqalik oraliqda, ish vaqti ichida, 30 kungacha oldinga. `items` berilsa taomlar oldindan buyurtma qilinadi.',
+      '`customer_token` kerak. Vaqt 30 daqiqalik oraliqda, ish vaqti ichida, 30 kungacha oldinga. `items` berilsa taomlar oldindan buyurtma qilinadi.',
   })
   @ApiBearerAuth()
   @UseGuards(CustomerAuthGuard)

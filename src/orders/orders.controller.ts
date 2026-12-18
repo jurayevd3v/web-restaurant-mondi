@@ -42,7 +42,7 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Buyurtma berish',
     description:
-      "`customer_token` kerak (POST /customer/otp/verify). Har bir buyurtma oldidan telefon qayta tasdiqlanadi. Narxlar serverda menyudan olinadi. Yetkazib berishda yozma manzil va lat/lng majburiy. Onlayn to'lov tanlansa javobda `pay_url` qaytadi.",
+      "`customer_token` kerak (POST /customer/otp/verify). Narxlar serverda menyudan olinadi. Yetkazib berishda saqlangan manzil (`address_id`) yoki yozma manzil va lat/lng majburiy. Onlayn to'lov tanlansa javobda `pay_url` qaytadi.",
   })
   @ApiBearerAuth()
   @UseGuards(CustomerAuthGuard)

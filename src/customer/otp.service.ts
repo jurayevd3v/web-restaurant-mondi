@@ -16,6 +16,7 @@ import { Op } from 'sequelize';
 import { maskPhone } from '../common/phone';
 import { TelegramContact, TelegramService } from '../telegram/telegram.service';
 import { Customer } from './models/customer.model';
+import { CustomerSession } from './models/customer-session.model';
 import { OtpCode } from './models/otp-code.model';
 import { TelegramContactLink } from './models/telegram-contact.model';
 
@@ -24,13 +25,13 @@ const LINK_WAIT_MS = 10 * 60_000; // botga ulanish uchun kutish vaqti
 const RESEND_COOLDOWN_MS = 60_000; // bitta raqamga daqiqada 1 ta kod
 const MAX_PER_HOUR = 5; // bitta raqamga soatiga 5 ta kod
 const MAX_ATTEMPTS = 5; // bitta kodga 5 ta urinish
-export const CUSTOMER_TOKEN_MINUTES = 30;
+const MAX_SESSIONS_PER_CUSTOMER = 10;
 
 export interface CustomerTokenPayload {
   type: 'customer';
   cid: number;
-  /** Tasdiqlangan otp_codes.id — bitta buyurtma/bron uchun "sarflanadi". */
-  oid: number;
+  /** customer_sessions.id — sessiya bekor qilinsa token ham ishlamaydi. */
+  sid: number;
 }
 
 @Injectable()
@@ -42,6 +43,8 @@ export class OtpService implements OnModuleInit {
     @InjectModel(Customer) private readonly customers: typeof Customer,
     @InjectModel(TelegramContactLink)
     private readonly links: typeof TelegramContactLink,
+    @InjectModel(CustomerSession)
+    private readonly sessions: typeof CustomerSession,
     private readonly telegram: TelegramService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
@@ -168,6 +171,18 @@ export class OtpService implements OnModuleInit {
 
   /** Mijoz botda o'z kontaktini ulashdi: raqam ↔ chat bog'lanadi, kutayotgan kod yuboriladi. */
   private async handleContact(contact: TelegramContact): Promise<string> {
+    // Raqam boshqa Telegram akkauntga o'tgan bo'lsa (egasi almashgan), avvalgi
+    // egasining saytdagi barcha kirishlari bekor qilinadi
+    const previous = await this.links.findByPk(contact.phone);
+    if (previous && previous.user_id !== contact.userId) {
+      const owner = await this.customers.findOne({
+        where: { phone: contact.phone },
+      });
+      if (owner) await this.revokeAll(owner.id);
+      this.logger.warn(
+        `Raqam boshqa Telegram akkauntga o'tdi: ${maskPhone(contact.phone)} — sessiyalar bekor qilindi`,
+      );
+    }
     await this.links.upsert({
       phone: contact.phone,
       chat_id: contact.chatId,
@@ -187,7 +202,7 @@ export class OtpService implements OnModuleInit {
       order: [['id', 'DESC']],
     });
     if (!pending) {
-      return 'Raqamingiz tasdiqlandi ✅\n\nEndi saytda buyurtma berayotganda tasdiqlash kodi shu yerga keladi.';
+      return 'Raqamingiz tasdiqlandi ✅\n\nEndi saytga kirishda tasdiqlash kodi shu yerga keladi.';
     }
     const code = this.newCode();
     await pending.update({
@@ -199,8 +214,12 @@ export class OtpService implements OnModuleInit {
     return `Raqamingiz tasdiqlandi ✅\n\n${this.codeText(code)}`;
   }
 
-  /** Kodni tekshiradi va 30 daqiqalik mijoz tokenini beradi. */
-  async verify(phone: string, code: string) {
+  /** Kodni tekshiradi, shu qurilma uchun sessiya ochadi va mijoz tokenini beradi. */
+  async verify(
+    phone: string,
+    code: string,
+    meta: { ip?: string; userAgent?: string } = {},
+  ) {
     const otp = await this.otps.findOne({
       where: {
         phone,
@@ -252,19 +271,66 @@ export class OtpService implements OnModuleInit {
       );
     }
 
+    return this.openSession(customer, meta);
+  }
+
+  /** Sessiya muddati, kun (CUSTOMER_SESSION_DAYS, standart 30). */
+  private sessionDays(): number {
+    const days = parseInt(
+      this.config.get<string>('CUSTOMER_SESSION_DAYS') ?? '',
+      10,
+    );
+    return Number.isFinite(days) && days >= 1 && days <= 365 ? days : 30;
+  }
+
+  private async sign(customerId: number, sessionId: number): Promise<string> {
     const payload: CustomerTokenPayload = {
       type: 'customer',
-      cid: customer.id,
-      oid: otp.id,
+      cid: customerId,
+      sid: sessionId,
     };
-    const customer_token = await this.jwt.signAsync(payload, {
+    return this.jwt.signAsync(payload, {
       secret: this.key(),
-      expiresIn: `${CUSTOMER_TOKEN_MINUTES}m`,
+      expiresIn: `${this.sessionDays()}d`,
       algorithm: 'HS256',
     });
+  }
+
+  private async openSession(
+    customer: Customer,
+    meta: { ip?: string; userAgent?: string },
+  ) {
+    const days = this.sessionDays();
+    const session = await this.sessions.create({
+      customer_id: customer.id,
+      expires_at: new Date(Date.now() + days * 24 * 60 * 60_000),
+      last_used_at: new Date(),
+      ip: meta.ip ?? null,
+      user_agent: meta.userAgent?.slice(0, 255) ?? null,
+    });
+
+    // Bitta mijozga cheklangan faol kirishlar: eng eskilari yopiladi
+    const extra = await this.sessions.findAll({
+      where: {
+        customer_id: customer.id,
+        revoked_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+      attributes: ['id'],
+      order: [['id', 'DESC']],
+      offset: MAX_SESSIONS_PER_CUSTOMER,
+      limit: 100,
+    });
+    if (extra.length) {
+      await this.sessions.update(
+        { revoked_at: new Date() },
+        { where: { id: extra.map((x) => x.id) } },
+      );
+    }
+
     return {
-      customer_token,
-      expires_in: CUSTOMER_TOKEN_MINUTES * 60,
+      customer_token: await this.sign(customer.id, session.id),
+      expires_in: days * 24 * 60 * 60,
       customer: {
         id: customer.id,
         phone: customer.phone,
@@ -274,21 +340,63 @@ export class OtpService implements OnModuleInit {
   }
 
   /**
-   * Tasdiqni bitta buyurtma/bron uchun "sarflaydi". false — allaqachon sarflangan:
-   * mijoz har bir yangi buyurtma oldidan telefonini qayta tasdiqlaydi.
+   * Sessiyani uzaytiradi (sayt ochilganda chaqiriladi): muddat bugundan yana
+   * CUSTOMER_SESSION_DAYS kunga suriladi va yangi token beriladi.
    */
-  async consume(
-    otpId: number,
-    transaction?: import('sequelize').Transaction,
-  ): Promise<boolean> {
-    const [updated] = await this.otps.update(
-      { consumed_at: new Date() },
+  async refresh(customerId: number, sessionId: number) {
+    const days = this.sessionDays();
+    await this.sessions.update(
       {
-        where: { id: otpId, verified_at: { [Op.ne]: null }, consumed_at: null },
-        transaction,
+        expires_at: new Date(Date.now() + days * 24 * 60 * 60_000),
+        last_used_at: new Date(),
       },
+      { where: { id: sessionId, customer_id: customerId, revoked_at: null } },
+    );
+    return {
+      customer_token: await this.sign(customerId, sessionId),
+      expires_in: days * 24 * 60 * 60,
+    };
+  }
+
+  /** Bitta kirishni yopadi (faqat o'ziniki). */
+  async revoke(customerId: number, sessionId: number): Promise<boolean> {
+    const [updated] = await this.sessions.update(
+      { revoked_at: new Date() },
+      { where: { id: sessionId, customer_id: customerId, revoked_at: null } },
     );
     return updated === 1;
+  }
+
+  /** Mijozning barcha qurilmalardagi kirishlarini yopadi. */
+  async revokeAll(customerId: number, exceptSessionId?: number) {
+    await this.sessions.update(
+      { revoked_at: new Date() },
+      {
+        where: {
+          customer_id: customerId,
+          revoked_at: null,
+          ...(exceptSessionId ? { id: { [Op.ne]: exceptSessionId } } : {}),
+        },
+      },
+    );
+  }
+
+  listSessions(customerId: number) {
+    return this.sessions.findAll({
+      where: {
+        customer_id: customerId,
+        revoked_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+      attributes: [
+        'id',
+        'user_agent',
+        'last_used_at',
+        'createdAt',
+        'expires_at',
+      ],
+      order: [['last_used_at', 'DESC']],
+    });
   }
 
   /** Mijozga Telegram orqali xabar (raqam botga ulangan bo'lsa). Kutilmaydi. */

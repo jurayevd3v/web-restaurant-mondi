@@ -2,7 +2,7 @@ import { Column, DataType, Model, Table } from 'sequelize-typescript';
 
 /**
  * Bir martalik tasdiqlash kodi. Kodning o'zi saqlanmaydi — faqat HMAC.
- * Bitta tasdiqlangan kod bitta buyurtma yoki bitta bron uchun ishlatiladi (consumed_at).
+ * Tasdiqlangan kod mijoz uchun sessiya ochadi (customer_sessions).
  */
 @Table({
   tableName: 'otp_codes',
