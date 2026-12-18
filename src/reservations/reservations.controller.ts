@@ -57,6 +57,7 @@ import { Auth } from '../decorators/auth.decorator';
 import { OrderItemDto } from '../orders/dto/order.dto';
 import { OrderType, PaymentMethod } from '../orders/order.constants';
 import { OrdersService } from '../orders/orders.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { TelegramService } from '../telegram/telegram.service';
 import {
   Reservation,
@@ -137,6 +138,7 @@ export class ReservationsService {
     private readonly otp: OtpService,
     private readonly orders: OrdersService,
     private readonly telegram: TelegramService,
+    private readonly realtime: RealtimeService,
     private readonly config: ConfigService,
   ) {}
 
@@ -218,6 +220,7 @@ export class ReservationsService {
       return r;
     });
 
+    this.realtime.reservation('reservation:new', reservation);
     const chatId = (
       this.config.get<string>('TELEGRAM_ORDERS_CHAT_ID') ?? ''
     ).trim();
@@ -262,6 +265,7 @@ export class ReservationsService {
       throw new BadRequestException('Bu bronni bekor qilib bo‘lmaydi');
     }
     await r.update({ status: ReservationStatus.CANCELLED });
+    this.realtime.reservation('reservation:updated', r);
     return { message: 'Reservation cancelled' };
   }
 
@@ -306,6 +310,7 @@ export class ReservationsService {
         : {}),
       ...(dto.staff_note !== undefined ? { staff_note: dto.staff_note } : {}),
     });
+    this.realtime.reservation('reservation:updated', r);
     if (dto.status && dto.status !== before) {
       const label = {
         confirmed: 'tasdiqlandi ✅',

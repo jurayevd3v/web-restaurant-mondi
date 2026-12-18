@@ -57,7 +57,7 @@ export class AdminService implements OnModuleInit {
   ) {}
 
   /**
-   * Asosiy (root) bosh admin .env dan: SUPER_ADMIN_PHONE va SUPER_ADMIN_PASSWORD.
+   * Asosiy (root) super admin .env dan: SUPER_ADMIN_PHONE va SUPER_ADMIN_PASSWORD.
    * Har ishga tushishda akkaunt borligi, roli va paroli .env ga mosligi tekshiriladi —
    * parolni almashtirish uchun .env ni o'zgartirib, ilovani qayta ishga tushirish kifoya.
    */
@@ -66,7 +66,7 @@ export class AdminService implements OnModuleInit {
     const password = this.config.get<string>('SUPER_ADMIN_PASSWORD');
     if (!phone || !password) {
       this.logger.warn(
-        'SUPER_ADMIN_PHONE / SUPER_ADMIN_PASSWORD sozlanmagan — root bosh admin yaratilmadi',
+        'SUPER_ADMIN_PHONE / SUPER_ADMIN_PASSWORD sozlanmagan — root super admin yaratilmadi',
       );
       return;
     }
@@ -78,7 +78,7 @@ export class AdminService implements OnModuleInit {
         hashed_password: await bcrypt.hash(password, BCRYPT_ROUNDS),
         role: SUPER_ADMIN,
       });
-      this.logger.warn("Root bosh admin .env bo'yicha yaratildi");
+      this.logger.warn("Root super admin .env bo'yicha yaratildi");
       return;
     }
     const changes: Partial<Admin> = {};
@@ -90,12 +90,12 @@ export class AdminService implements OnModuleInit {
       changes.token_version = root.token_version + 1;
       changes.failed_attempts = 0;
       changes.locked_until = null;
-      this.logger.warn("Root bosh admin paroli .env bo'yicha yangilandi");
+      this.logger.warn("Root super admin paroli .env bo'yicha yangilandi");
     }
     if (Object.keys(changes).length) await root.update(changes);
   }
 
-  /** .env dagi root bosh admin telefoni (yagona ko'rinishda) yoki null. */
+  /** .env dagi root super admin telefoni (yagona ko'rinishda) yoki null. */
   private rootPhone(): string | null {
     return normalizeUzPhone(this.config.get<string>('SUPER_ADMIN_PHONE'));
   }
@@ -311,7 +311,7 @@ export class AdminService implements OnModuleInit {
     }
     const target = await this.getOneFor(id, actor);
     if (this.isRoot(target)) {
-      throw new ForbiddenException("Asosiy bosh adminni o'chirib bo'lmaydi");
+      throw new ForbiddenException("Asosiy super adminni o'chirib bo'lmaydi");
     }
     await target.destroy();
     this.logger.warn(
@@ -325,7 +325,7 @@ export class AdminService implements OnModuleInit {
    * - har bir xodim o'z ismi, logini va parolini o'zgartira oladi;
    * - boshqa xodimni faqat uning rolini boshqara oladigan xodim o'zgartiradi
    *   (SUPER_ADMIN → hamma, ADMIN → OPERATOR va COURIER);
-   * - root bosh admin logini va paroli faqat .env orqali o'zgaradi;
+   * - root super admin logini va paroli faqat .env orqali o'zgaradi;
    * - login yoki parol o'zgarsa, so'rov yuborayotgan xodim O'Z joriy parolini kiritadi
    *   (token o'g'irlangan bo'lsa ham akkauntni egallab bo'lmaydi);
    * - login/parol o'zgarsa yoki akkaunt bloklansa, egasining sessiyalari bekor bo'ladi.
@@ -349,12 +349,12 @@ export class AdminService implements OnModuleInit {
     if (this.isRoot(target)) {
       if (!isSelf) {
         throw new ForbiddenException(
-          "Asosiy bosh adminni o'zgartirib bo'lmaydi",
+          "Asosiy super adminni o'zgartirib bo'lmaydi",
         );
       }
       if (loginChanged || passwordChanged) {
         throw new BadRequestException(
-          "Asosiy bosh admin logini va paroli serverdagi .env orqali o'zgartiriladi",
+          "Asosiy super admin logini va paroli serverdagi .env orqali o'zgartiriladi",
         );
       }
     }

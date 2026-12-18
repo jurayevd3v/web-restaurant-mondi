@@ -72,6 +72,17 @@ server {
         proxy_pass http://mondi_api;
     }
 
+    # Real-time (Socket.IO): xodimlar paneli uchun WebSocket
+    location /socket.io/ {
+        limit_req zone=mondi_api burst=40 nodelay;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_buffering    off;
+        proxy_pass http://mondi_api;
+    }
+
     # Yuklangan rasmlar ildizdan beriladi: /<uuid>.<kengaytma>
     location ~* "^/[0-9a-f-]{36}\.[a-z0-9]{2,5}$" {
         limit_req zone=mondi_api burst=400 nodelay;

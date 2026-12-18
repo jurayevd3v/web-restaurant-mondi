@@ -40,3 +40,10 @@ To'liq ro'yxat: `.env.example`. Productionda majburiy: `CUSTOMER_TOKEN_KEY`, `SU
 Har bir o'zgarishdan keyin: `pm2 restart root --update-env`.
 
 Hujjatlar: `docs/FRONTEND_TZ.md` (frontend uchun), `docs/TEZ_YETKAZ_API.md` (hamkor uchun).
+
+## Real-time (Socket.IO)
+
+Xodimlar paneli `wss://dev.mondicafe.uz/socket.io/` (namespace `/staff`) ga ulanadi. nginx da
+`location /socket.io/` bo'lishi shart (`nginx/dev.mondicafe.uz` da bor). Socket holati ilova
+xotirasida turadi, shuning uchun pm2 da **bitta** nusxa (`fork`) ishlatiladi — cluster rejimiga
+o'tilsa Redis adapter kerak bo'ladi.

@@ -1,6 +1,6 @@
 /**
  * Xodim rollari.
- * - SUPER_ADMIN: hammasi. Asosiy (root) bosh admin logini va paroli .env da turadi.
+ * - SUPER_ADMIN: hammasi. Asosiy (root) super admin logini va paroli .env da turadi.
  * - ADMIN: menyu, xodimlar ro'yxati, izohlar, buyurtmalar; OPERATOR va COURIER yaratadi.
  * - OPERATOR: tushgan buyurtma va bronlarni ko'radi, tasdiqlaydi, holatini o'zgartiradi.
  * - COURIER: faqat o'ziga biriktirilgan buyurtmalarni ko'radi va yetkazadi.

@@ -23,6 +23,7 @@ import { PartnersModule } from './partners/partners.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ReservationsModule } from './reservations/reservations.module';
 import { TelegramModule } from './telegram/telegram.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { Menu } from './menu/models/menu.model';
 
 @Module({
@@ -88,6 +89,7 @@ import { Menu } from './menu/models/menu.model';
 
     AuthCoreModule,
     TelegramModule,
+    RealtimeModule,
     CustomerModule,
     FilesModule,
     AdminModule,

@@ -139,7 +139,7 @@ export class AdminController {
   @ApiOperation({
     summary: "Xodimni o'chirish",
     description:
-      "SUPER_ADMIN istalgan xodimni, ADMIN faqat OPERATOR va COURIER ni. O'zini va asosiy bosh adminni o'chirib bo'lmaydi.",
+      "SUPER_ADMIN istalgan xodimni, ADMIN faqat OPERATOR va COURIER ni. O'zini va asosiy super adminni o'chirib bo'lmaydi.",
   })
   @Auth()
   @Delete(':id')

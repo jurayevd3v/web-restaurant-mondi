@@ -11,6 +11,7 @@ import { extname } from 'path';
 import { AppModule } from './app.module';
 import { UPLOAD_ROOT } from './files/files.service';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
+import { AppIoAdapter } from './realtime/io.adapter';
 import { setupSwagger } from './swagger';
 
 // Tashqi so'rovlar (Telegram) uchun avval IPv4: serverda IPv6 chiqishi ishlamasligi mumkin
@@ -116,6 +117,7 @@ async function bootstrap() {
   logger.log(
     `Ruxsat etilgan originlar: ${allowedOrigins.length ? allowedOrigins.join(', ') : isProd ? '-' : 'hammasi (dev)'}`,
   );
+  app.useWebSocketAdapter(new AppIoAdapter(app, allowedOrigins, isProd));
   const corsLogger = new Logger('CORS');
   app.enableCors({
     origin: (origin, callback) => {

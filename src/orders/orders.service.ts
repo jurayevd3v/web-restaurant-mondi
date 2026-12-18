@@ -25,6 +25,7 @@ import { OtpService } from '../customer/otp.service';
 import { AuthUser } from '../decorators/current-user.decorator';
 import { Menu } from '../menu/models/menu.model';
 import { buildPayUrl, isProviderEnabled } from '../payments/payment-config';
+import { RealtimeService } from '../realtime/realtime.service';
 import { TelegramService } from '../telegram/telegram.service';
 import {
   CreateOrderDto,
@@ -81,6 +82,7 @@ export class OrdersService {
     private readonly sequelize: Sequelize,
     private readonly otp: OtpService,
     private readonly telegram: TelegramService,
+    private readonly realtime: RealtimeService,
     private readonly config: ConfigService,
   ) {}
 
@@ -294,8 +296,13 @@ export class OrdersService {
         `Yangi buyurtma #${order.id} (${order.type}, ${order.total} so'm, ${maskPhone(order.customer_phone)})`,
       );
       // Onlayn to'lovli buyurtma to'langach xodimlarga xabar qilinadi
-      if (!ONLINE_METHODS.includes(order.payment_method))
+      if (!ONLINE_METHODS.includes(order.payment_method)) {
         void this.notifyStaff(order.id, 'Yangi buyurtma');
+        this.realtime.order('order:new', order, 'created');
+      } else {
+        // To'lov kutilmoqda: ro'yxatda ko'rinadi, lekin ovozli signal to'langach beriladi
+        this.realtime.order('order:updated', order, 'awaiting_payment');
+      }
     };
     if (opts.transaction) opts.transaction.afterCommit(notify);
     else notify();
@@ -387,6 +394,7 @@ export class OrdersService {
         `Hamkor buyurtmasi #${order.id} (${source}, ext=${dto.external_id})`,
       );
       void this.notifyStaff(order.id, `Yangi buyurtma (${source})`);
+      this.realtime.order('order:new', order, 'created');
       return { order, created: true };
     } catch (e) {
       // Bir vaqtda kelgan ikki bir xil so'rov: unique indeks ikkinchisini to'xtatadi
@@ -671,8 +679,15 @@ export class OrdersService {
       );
     }
     if (notes.length) {
+      const previousCourierId = order.courier_id;
       await order.update(changes);
       await this.log(order, { type: 'staff', id: actor.id }, notes.join('; '));
+      this.realtime.order(
+        'order:updated',
+        order,
+        changes.courier_id !== undefined ? 'assigned' : 'edited',
+        changes.courier_id !== undefined ? previousCourierId : undefined,
+      );
     }
     return this.getForStaff(id);
   }
@@ -796,6 +811,7 @@ export class OrdersService {
       { type: 'staff', id: actor.id },
       'kuryer buyurtmani oldi',
     );
+    this.realtime.order('order:updated', order, 'assigned', null);
     return this.courierView(order);
   }
 
@@ -896,6 +912,11 @@ export class OrdersService {
       void this.notifyStaff(order.id, 'Mijoz buyurtmani bekor qildi');
     }
     this.notifyPartner(order);
+    this.realtime.order(
+      'order:updated',
+      order,
+      status === OrderStatus.CANCELLED ? 'cancelled' : 'status',
+    );
   }
 
   // ======================= To'lov =======================
@@ -936,6 +957,8 @@ export class OrdersService {
         order.id,
         `Yangi buyurtma — to'langan (${provider})`,
       );
+      // To'lov keldi — endi operator uchun bu "yangi buyurtma" (ovozli signal)
+      this.realtime.order('order:new', order, 'paid');
       this.otp.notifyCustomer(
         order.customer_phone,
         `Buyurtma №${order.id}: to'lov qabul qilindi ✅`,
@@ -966,11 +989,13 @@ export class OrdersService {
       `${provider}: to'lov qaytarildi`,
       transaction,
     );
-    const after = () =>
+    const after = () => {
       void this.notifyStaff(
         order.id,
         `To'lov qaytarildi (${provider}) — buyurtma bekor qilindi`,
       );
+      this.realtime.order('order:updated', order, 'cancelled');
+    };
     if (transaction) transaction.afterCommit(after);
     else after();
     return true;

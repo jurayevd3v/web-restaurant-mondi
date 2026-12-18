@@ -1,6 +1,6 @@
 # Mondi Cafe — frontend uchun texnik topshiriq
 
-Backend yangilandi: buyurtma, stol band qilish, telefonni Telegram orqali tasdiqlash, onlayn to'lov, xodimlar uchun 4 ta rol. Bu hujjat frontendda nima qilish kerakligini va har bir so'rovning aniq ko'rinishini beradi.
+Backend yangilandi: buyurtma, stol band qilish, telefonni Telegram orqali tasdiqlash, onlayn to'lov, xodimlar uchun 4 ta rol, real-time (Socket.IO). Bu hujjat frontendda nima qilish kerakligini va har bir so'rovning aniq ko'rinishini beradi.
 
 - API manzili: `https://dev.mondicafe.uz/api`
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
@@ -282,11 +282,11 @@ Ruxsat backendda tekshiriladi; panelda faqat keraksiz bo'limlarni yashirasiz.
 - Parol: kamida 8 belgi, harf va raqam.
 - **Login yoki parolni o'zgartirishda `current_password` majburiy** — bu so'rov yuborayotgan xodimning o'z joriy paroli (boshqa xodimning parolini tiklayotgan bo'lsa ham). Formaga «Joriy parolingiz» maydonini qo'shing.
 - `is_active: false` — xodimni o'chirmasdan bloklash (kuryer ishdan ketganda tarixi saqlanadi).
-- Asosiy bosh adminning logini va paroli serverda saqlanadi, panel orqali o'zgarmaydi (400 qaytadi).
+- Asosiy super adminning logini va paroli serverda saqlanadi, panel orqali o'zgarmaydi (400 qaytadi).
 
 ## B3. Operator ekrani — buyurtmalar
 
-- `GET /staff/orders/active` — tugallanmagan barcha buyurtmalar. **Har 5–10 soniyada so'rang**; yangi buyurtma paydo bo'lsa ovozli signal bering.
+- `GET /staff/orders/active` — tugallanmagan barcha buyurtmalar. Sahifa ochilganda bir marta yuklang, keyin **socket hodisalari** bo'yicha yangilang (B8). Zaxira sifatida 60 soniyada bir marta qayta so'rang.
 - `GET /staff/orders?status=pending,preparing&type=delivery&source=site&from=2026-12-01&to=2026-12-31&phone=9012&page=1` — arxiv, sahifada 20 ta. Barcha filtrlar ixtiyoriy.
 - `GET /staff/orders/{id}` — to'liq ma'lumot: `items`, `history` (kim, qachon, qaysi holatga), `courier`, `allowed_statuses`.
 
@@ -334,7 +334,7 @@ Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
 
 Kuryer telefonda ishlaydi — sodda, katta tugmali mobil sahifa kerak.
 
-- `GET /courier/orders` → `{ "mine": [...], "available": [...] }`. Har 10 soniyada yangilang.
+- `GET /courier/orders` → `{ "mine": [...], "available": [...] }`. Socket hodisasi kelganda yangilang (B8); zaxira sifatida 60 soniyada bir marta.
   - `mine` — kuryerga biriktirilgan faol buyurtmalar.
   - `available` — hali hech kim olmagan, tayyorlanayotgan yoki tayyor buyurtmalar.
 - `POST /courier/orders/{id}/take` — bo'sh buyurtmani olish. Boshqa kuryer ulgurgan bo'lsa 409.
@@ -350,6 +350,119 @@ Tugmalar ketma-ketligi: «Oldim, yo'lga chiqdim» (`ready → on_the_way`) → �
 ## B7. Menyu — stop-list
 
 Taom formasiga «Mavjud» belgisini qo'shing: `PUT /menu/{id}` da `is_available` (`true`/`false`). `false` bo'lsa taom saytda ko'rinadi, lekin buyurtma qilib bo'lmaydi.
+
+---
+
+## B8. Real-time: Socket.IO va ovoz
+
+Buyurtma va bronlar endi socket orqali darhol keladi. Polling o'rniga socket ishlatiladi; polling faqat zaxira sifatida qoladi.
+
+### Ulanish
+
+Kutubxona: `socket.io-client` (4.x).
+
+```ts
+import { io } from 'socket.io-client';
+
+const socket = io('https://dev.mondicafe.uz/staff', {
+  auth: { token: accessToken },      // POST /admin/login dan olingan access_token ("Bearer" so'zisiz)
+  transports: ['websocket', 'polling'],
+});
+```
+
+| | |
+|---|---|
+| Manzil | `https://dev.mondicafe.uz`, namespace `/staff`, path `/socket.io` (standart) |
+| Avtorizatsiya | `auth.token` — xodimning `access_token` i |
+| Yo'nalish | Faqat serverdan panelga. Paneldan socket orqali hech narsa yuborilmaydi — barcha amallar REST orqali |
+| Cheklov | Bitta xodimga ko'pi bilan 5 ta ochiq ulanish (6-chisi ochilsa eng eskisi uziladi) |
+
+Server xodimni roli bo'yicha o'zi kerakli kanalga qo'shadi — panelda xona tanlash (`join`) yo'q.
+
+### Tizim hodisalari
+
+| Hodisa | Qachon | Nima qilish kerak |
+|---|---|---|
+| `ready` `{ id, role }` | Ulanish muvaffaqiyatli | Ro'yxatni REST orqali qayta yuklang (uzilish paytida o'tkazib yuborilgan o'zgarishlar uchun) |
+| `connect_error` (`message: "unauthorized"`) | Token yo'q, eskirgan yoki bekor qilingan | Qayta ulanishni to'xtating, login sahifasiga o'tkazing |
+| `session:expired` | Xodim chiqdi, paroli o'zgardi yoki bloklandi | Tokenni o'chirib, login sahifasiga o'tkazing |
+| `disconnect` | Aloqa uzildi | Kutubxona o'zi qayta ulanadi; «Aloqa yo'q» belgisini ko'rsating |
+
+Logout paytida `socket.disconnect()` chaqiring. Token yangilansa (qayta login), `socket.auth = { token }` qilib qayta ulaning.
+
+### Operator, admin, super admin hodisalari
+
+| Hodisa | Qachon |
+|---|---|
+| `order:new` | Operator ko'rishi kerak bo'lgan yangi buyurtma: naqd/karta buyurtma yaratildi, onlayn buyurtma **to'landi**, yoki hamkordan (Tez Yetkaz) keldi. **Ovozli signal shu hodisada** |
+| `order:updated` | Buyurtma o'zgardi: holat, kuryer, yetkazish narxi, to'lov, bekor qilish |
+| `reservation:new` | Yangi bron (ovozli signal) |
+| `reservation:updated` | Bron holati o'zgardi |
+
+Buyurtma hodisasining tanasi:
+
+```json
+{
+  "id": 152,
+  "status": "pending",
+  "type": "delivery",
+  "source": "site",
+  "total": 52000,
+  "payment_method": "cash",
+  "payment_status": "unpaid",
+  "courier_id": null,
+  "customer_name": "Ali Valiyev",
+  "scheduled_at": null,
+  "reason": "created"
+}
+```
+
+`reason` qiymatlari: `created`, `paid`, `awaiting_payment` (onlayn to'lov kutilmoqda — signalsiz), `status`, `assigned` (kuryer o'zgardi), `edited` (narx yoki to'lov usuli), `cancelled`.
+
+Bron hodisasining tanasi: `{ "id", "status", "reserved_at", "guests", "customer_name" }`.
+
+**Hodisa — bu signal, to'liq ma'lumot emas.** Unda telefon, manzil va taomlar yo'q. Hodisa kelganda:
+
+- ro'yxat ekranida — `GET /staff/orders/active` ni qayta so'rang (yoki faqat shu kartochkani `GET /staff/orders/{id}` bilan yangilang);
+- ochiq turgan buyurtma oynasi shu `id` bo'lsa — uni ham yangilang;
+- bir vaqtda bir nechta hodisa kelsa, so'rovlarni birlashtiring (masalan 300 ms kutib, bitta so'rov yuboring).
+
+### Kuryer hodisalari
+
+| Hodisa | Tanasi | Qachon |
+|---|---|---|
+| `courier:order` | `{ "id", "status", "reason" }` | Kuryerning **o'z** buyurtmasi o'zgardi. `reason: "assigned"` — unga yangi buyurtma biriktirildi (ovozli signal); `"unassigned"` — buyurtma undan olindi; `"status"`, `"cancelled"` |
+| `courier:available` | `{ "id", "status", "available" }` | Bo'sh buyurtmalar ro'yxati o'zgardi. `available: true` — yangi bo'sh buyurtma paydo bo'ldi (ovozli signal) |
+
+Har ikkala hodisada `GET /courier/orders` ni qayta so'rang. Kuryerga boshqa kuryerlarning buyurtmalari haqida mijoz ma'lumoti yuborilmaydi.
+
+### Ovoz
+
+Brauzer foydalanuvchi sahifada biror narsa bosmaguncha ovoz chiqarishga ruxsat bermaydi. Shuning uchun:
+
+1. Login tugmasi bosilganda (bu foydalanuvchi harakati) `AudioContext` ni yarating va `resume()` qiling — panelda bu funksiya allaqachon bor.
+2. Sahifa yangilansa (F5), ovoz yana bloklanadi. `audioContext.state !== 'running'` bo'lsa, yuqorida ko'zga tashlanadigan **«Ovozni yoqish»** tugmasini ko'rsating; bosilganda `resume()` va sinov signali.
+3. Ovozni qo'yish kerak bo'lgan hodisalar:
+
+| Kim | Hodisa | Ovoz |
+|---|---|---|
+| Operator, admin, super admin | `order:new` | Yangi buyurtma signali |
+| Operator, admin, super admin | `reservation:new` | Qisqaroq signal |
+| Kuryer | `courier:order` (`reason: "assigned"`) | Yangi buyurtma signali |
+| Kuryer | `courier:available` (`available: true`) | Qisqaroq signal |
+
+`order:updated` da ovoz qo'ymang — aks holda har bir holat o'zgarishida jiringlaydi.
+
+Tavsiyalar:
+
+- Tasdiqlanmagan (`pending`) buyurtma turgan bo'lsa, signalni har 20–30 soniyada takrorlang — operator eshitmay qolmasin. Buyurtma qabul qilingach to'xtating.
+- Sozlamalarda ovozni o'chirish/yoqish va balandlik; tanlovni `localStorage` da saqlang.
+- Varaq (tab) fonda bo'lsa, sarlavhani o'zgartiring: `(2) Yangi buyurtma`. Ruxsat berilgan bo'lsa `Notification` ham ko'rsating.
+- Telefon ekranini o'chirib qo'ygan kuryerda brauzer socketni uzadi — ekran yonganda `ready` hodisasida ro'yxat yangilanadi. Kuryerga buyurtma biriktirilganda Telegram orqali ham xabar yuborish kerak bo'lsa, ayting — backendga qo'shamiz.
+
+### Zaxira (polling)
+
+Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniyada bir marta so'rang. Socket ulangan bo'lsa 60 soniyada bir marta yetarli.
 
 ---
 
@@ -369,7 +482,10 @@ Taom formasiga «Mavjud» belgisini qo'shing: `PUT /menu/{id}` da `is_available`
 **Panel**
 
 - [ ] Har bir rol faqat o'z bo'limlarini ko'radi; brauzerda manzilni qo'lda yozib kirganda ham ma'lumot chiqmaydi.
-- [ ] Yangi buyurtmada ovozli signal.
+- [ ] Socket ulangan: yangi buyurtma sahifani yangilamasdan 1 soniya ichida paydo bo'ladi.
+- [ ] Yangi buyurtmada ovozli signal; ovoz yoqilmagan bo'lsa «Ovozni yoqish» tugmasi ko'rinadi.
+- [ ] Internet uzilib qayta ulanganda ro'yxat o'zi yangilanadi.
+- [ ] Chiqishda (logout) socket uziladi.
 - [ ] Holat tugmalari `allowed_statuses` bo'yicha.
 - [ ] To'lanmagan onlayn buyurtmani tayyorlashga o'tkazib bo'lmaydi; naqdga o'tkazish ishlaydi.
 - [ ] Kuryer faqat o'z buyurtmalarini va bo'shlarini ko'radi; `to_collect` to'g'ri.

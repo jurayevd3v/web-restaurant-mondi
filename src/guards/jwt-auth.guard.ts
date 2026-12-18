@@ -64,6 +64,11 @@ export class JwtAuthGuard implements CanActivate {
     if (!admin || !admin.is_active || admin.token_version !== payload.tv) {
       throw new UnauthorizedException('Sessiya bekor qilingan. Qayta kiring');
     }
-    return { id: admin.id, role: admin.role, phone: admin.phone };
+    return {
+      id: admin.id,
+      role: admin.role,
+      phone: admin.phone,
+      tv: admin.token_version,
+    };
   }
 }
