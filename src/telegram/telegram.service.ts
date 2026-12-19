@@ -68,15 +68,26 @@ export class TelegramService
       this.logger.warn("TELEGRAM_BOT_TOKEN bo'sh — Telegram bot o'chiq");
       return;
     }
-    const me = await this.call<{ username: string }>('getMe', {}, 10_000);
-    if (!me) {
-      this.logger.error("Telegram botga ulanib bo'lmadi (token yoki tarmoq)");
-    } else {
-      this.username = me.username;
-      this.logger.log(`Telegram bot: @${me.username}`);
-    }
+    await this.loadMe(true);
     this.running = true;
     void this.poll();
+  }
+
+  /**
+   * Bot nomini oladi (saytdagi «Botni ochish» havolasi uchun). Ishga tushishda
+   * tarmoq uzilgan bo'lsa, polling paytida qayta urinadi.
+   */
+  private async loadMe(first = false) {
+    const me = await this.call<{ username: string }>('getMe', {}, 10_000);
+    if (me?.username) {
+      if (!first) this.logger.log('Telegram botga ulanish tiklandi');
+      this.username = me.username;
+      this.logger.log(`Telegram bot: @${me.username}`);
+    } else if (first) {
+      this.logger.error(
+        "Telegram botga ulanib bo'lmadi (token yoki tarmoq) — qayta urinib ko'riladi",
+      );
+    }
   }
 
   onModuleDestroy() {
@@ -136,7 +147,12 @@ export class TelegramService
   }
 
   private async poll() {
+    let lastMeTry = Date.now();
     while (this.running) {
+      if (!this.username && Date.now() - lastMeTry > 30_000) {
+        lastMeTry = Date.now();
+        await this.loadMe();
+      }
       this.abort = new AbortController();
       const updates = await this.call<any[]>(
         'getUpdates',
