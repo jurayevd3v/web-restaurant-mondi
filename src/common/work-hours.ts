@@ -44,3 +44,24 @@ export function distanceKm(
     Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(a));
 }
+
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Filtr sanasini lahzaga aylantiradi. Faqat sana ("2026-12-19") kelsa — Toshkent
+ * vaqti bo'yicha o'sha kunning boshi; `endOfDay` bo'lsa keyingi kunning boshi
+ * (ya'ni `to` kuni ham oraliqqa kiradi). To'liq vaqt (ISO 8601) o'zgarmaydi.
+ * Noto'g'ri qiymat — null.
+ */
+export function parseFilterDate(value: unknown, endOfDay = false): Date | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const v = value.trim();
+  const m = DATE_ONLY.exec(v);
+  if (m) {
+    const start = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00+05:00`);
+    if (Number.isNaN(start.getTime())) return null;
+    return endOfDay ? new Date(start.getTime() + 24 * 60 * 60_000) : start;
+  }
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}

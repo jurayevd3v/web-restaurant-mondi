@@ -45,7 +45,7 @@ import { Op, WhereOptions } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { paginated, toPage } from '../common/pagination';
-import { isWithinWorkHours } from '../common/work-hours';
+import { isWithinWorkHours, parseFilterDate } from '../common/work-hours';
 import {
   AuthCustomer,
   CurrentCustomer,
@@ -285,10 +285,10 @@ export class ReservationsService {
       .filter((s) => RESERVATION_STATUSES.includes(s as never));
     if (statuses.length) where['status'] = statuses;
     const range: Record<symbol, Date> = {};
-    const from = query.from ? new Date(query.from) : null;
-    const to = query.to ? new Date(query.to) : null;
-    if (from && !Number.isNaN(from.getTime())) range[Op.gte] = from;
-    if (to && !Number.isNaN(to.getTime())) range[Op.lt] = to;
+    const from = parseFilterDate(query.from);
+    const to = parseFilterDate(query.to, true);
+    if (from) range[Op.gte] = from;
+    if (to) range[Op.lt] = to;
     if (from || to) where['reserved_at'] = range;
     const { rows, count } = await this.repo.findAndCountAll({
       where,

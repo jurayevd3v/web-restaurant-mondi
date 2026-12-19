@@ -17,7 +17,11 @@ import { ADMIN, COURIER, SUPER_ADMIN } from '../admin/admin-roles';
 import { Admin } from '../admin/models/admin.model';
 import { paginated, toPage } from '../common/pagination';
 import { maskPhone } from '../common/phone';
-import { distanceKm, isWithinWorkHours } from '../common/work-hours';
+import {
+  distanceKm,
+  isWithinWorkHours,
+  parseFilterDate,
+} from '../common/work-hours';
 import { AuthCustomer } from '../customer/customer-auth.guard';
 import { CustomerAddress } from '../customer/models/customer-address.model';
 import { Customer } from '../customer/models/customer.model';
@@ -584,10 +588,10 @@ export class OrdersService {
     if (digits.length >= 4)
       where['customer_phone'] = { [Op.like]: `%${digits}%` };
     const range: Record<symbol, Date> = {};
-    const from = query.from ? new Date(query.from) : null;
-    const to = query.to ? new Date(query.to) : null;
-    if (from && !Number.isNaN(from.getTime())) range[Op.gte] = from;
-    if (to && !Number.isNaN(to.getTime())) range[Op.lt] = to;
+    const from = parseFilterDate(query.from);
+    const to = parseFilterDate(query.to, true);
+    if (from) range[Op.gte] = from;
+    if (to) range[Op.lt] = to;
     if (from || to) where['createdAt'] = range;
 
     const { rows, count } = await this.orders.findAndCountAll({
@@ -711,14 +715,11 @@ export class OrdersService {
   }
 
   async stats(fromRaw?: string, toRaw?: string) {
-    const to =
-      toRaw && !Number.isNaN(new Date(toRaw).getTime())
-        ? new Date(toRaw)
-        : new Date();
+    // Sana kelsa Toshkent vaqti bo'yicha butun kun: from=to=bugun — bugungi buyurtmalar
+    const to = parseFilterDate(toRaw, true) ?? new Date();
     const from =
-      fromRaw && !Number.isNaN(new Date(fromRaw).getTime())
-        ? new Date(fromRaw)
-        : new Date(to.getTime() - 30 * 24 * 60 * 60_000);
+      parseFilterDate(fromRaw) ??
+      new Date(to.getTime() - 30 * 24 * 60 * 60_000);
     const rows = (await this.orders.findAll({
       attributes: [
         'status',
