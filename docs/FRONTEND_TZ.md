@@ -25,6 +25,7 @@ Yetkazib berishni endi to'liq **Tez Yetkaz** bajaradi. Kafe faqat taom borligini
 - [ ] `reason: "dispatch_failed"` va `"partner_cancelled"` da ogohlantirish va ovoz (B8).
 - [ ] Panel pastidagi «Bosh admin» yozuvini «Super admin» ga almashtiring.
 - [ ] Menyu yangilandi: kategoriya va taomlarni kodda qotirib qo'ymang, `GET /category` va `GET /menu` dan oling.
+- [ ] Barcha taom va kategoriya ID lari o'zgardi. Sayt ochilganda savatdagi (`mondi-cart`) ID larni `GET /menu` bilan solishtirib, topilmaganini o'chiring; «Qayta buyurtma» da ham topilmagan taomni tashlab keting.
 
 ---
 
