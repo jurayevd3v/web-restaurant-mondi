@@ -3,16 +3,13 @@ import { InjectModel } from '@nestjs/sequelize';
 import { OnGatewayInit, WebSocketGateway } from '@nestjs/websockets';
 import { Request } from 'express';
 import { Namespace, Socket } from 'socket.io';
-import { COURIER, ORDER_STAFF_ROLES } from '../admin/admin-roles';
+import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { Admin } from '../admin/models/admin.model';
 import { AuthUser } from '../decorators/current-user.decorator';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 
 /** Operator, admin va super admin: barcha buyurtma va bronlar. */
 export const ROOM_ORDERS = 'orders';
-/** Barcha kuryerlar: bo'sh buyurtmalar ro'yxati o'zgardi. */
-export const ROOM_COURIERS = 'couriers';
-export const courierRoom = (id: number) => `courier:${id}`;
 const userRoom = (id: number) => `user:${id}`;
 
 const MAX_SOCKETS_PER_USER = 5;
@@ -72,10 +69,6 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
     const user = socket.data.user as AuthUser;
     await socket.join(userRoom(user.id));
     if (ORDER_STAFF_ROLES.includes(user.role)) await socket.join(ROOM_ORDERS);
-    if (user.role === COURIER) {
-      await socket.join(ROOM_COURIERS);
-      await socket.join(courierRoom(user.id));
-    }
 
     // Bitta xodimga cheklangan ulanish: eng eskisi uziladi
     const mine = await this.nsp.in(userRoom(user.id)).fetchSockets();

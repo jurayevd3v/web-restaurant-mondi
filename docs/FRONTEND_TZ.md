@@ -1,10 +1,32 @@
 # Mondi Cafe — frontend uchun texnik topshiriq
 
-Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bilan kirish), onlayn to'lov, xodimlar uchun 4 ta rol, real-time (Socket.IO). Bu hujjat frontendda nima qilish kerakligini va har bir so'rovning aniq ko'rinishini beradi.
+Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bilan kirish), onlayn to'lov, xodimlar uchun 3 ta rol, real-time (Socket.IO). Bu hujjat frontendda nima qilish kerakligini va har bir so'rovning aniq ko'rinishini beradi.
 
 - API manzili: `https://dev.mondicafe.uz/api`
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
+
+## 2026-12-21 dagi o'zgarishlar (avval shuni qiling)
+
+Yetkazib berishni endi to'liq **Tez Yetkaz** bajaradi. Kafe faqat taom borligini tasdiqlaydi.
+
+**Olib tashlang:**
+
+- [ ] Kuryer ekrani va `COURIER` roli (login yo'naltirishi, foydalanuvchi yaratish formasi, rol nomlari). Backend `COURIER` ni qabul qilmaydi.
+- [ ] `/courier/orders...` va `GET /admin/couriers` so'rovlari — ular endi yo'q.
+- [ ] `PATCH /staff/orders/{id}` dagi `courier_id` va kuryer tanlash maydoni — yuborilsa 400 qaytadi.
+- [ ] `courier:order`, `courier:available` socket hodisalari va ularning ovozi.
+- [ ] `source = tez_yetkaz` belgisi va filtri: Tez Yetkaz bizga buyurtma yubormaydi, biz ularga yuboramiz.
+
+**Qo'shing:**
+
+- [ ] `pending` buyurtmada «Tasdiqlash» va «Rad etish» tugmalari (B3).
+- [ ] Buyurtma kartochkasida Tez Yetkaz holati — `dispatch` obyekti va «Qayta yuborish» tugmasi (B6).
+- [ ] `reason: "dispatch_failed"` va `"partner_cancelled"` da ogohlantirish va ovoz (B8).
+- [ ] Panel pastidagi «Bosh admin» yozuvini «Super admin» ga almashtiring.
+- [ ] Menyu yangilandi: kategoriya va taomlarni kodda qotirib qo'ymang, `GET /category` va `GET /menu` dan oling.
+
+---
 
 Ikki alohida ish bor: **A — sayt (mijoz)** va **B — xodimlar paneli**.
 
@@ -218,7 +240,8 @@ Yangi sahifa: `/{til}/order/{track_token}`.
 - Har 10–15 soniyada qayta so'rang (holat `delivered` yoki `cancelled` bo'lguncha).
 - Holatlar yo'li — `delivery`: `pending → preparing → ready → on_the_way → delivered`. `pickup` va `dine_in`: `pending → preparing → ready → delivered`. Istalgan bosqichda `cancelled` (sababi `cancel_reason` da).
 - Tayyor o'zbekcha matn `status_label` da; ruscha uchun `status` bo'yicha o'zingiz tarjima qiling.
-- `status = on_the_way` bo'lganda `courier: { name, phone }` keladi — kuryer ismi va qo'ng'iroq tugmasini ko'rsating.
+- `pending` — «Kafe buyurtmani tekshirmoqda», `preparing` — «Tasdiqlandi, tayyorlanmoqda».
+- `status = on_the_way` bo'lganda Tez Yetkaz kuryer ma'lumotini bergan bo'lsa `courier: { name, phone }` keladi. `courier` yoki `courier.phone` `null` bo'lishi mumkin — unda kuryer blokini yoki qo'ng'iroq tugmasini yashiring.
 - `pay_url` bo'sh bo'lmasa — «To'lash» tugmasi. `payment_status = paid` — «To'landi».
 
 Holat o'zgarishi haqida mijozga Telegram bot ham xabar yuboradi.
@@ -324,9 +347,8 @@ Login endi **telefon raqam**. Javobdan `tokens.access_token` ni saqlang va `admi
 | Rol | Ko'radigan bo'limlar |
 |---|---|
 | `SUPER_ADMIN` | Hammasi |
-| `ADMIN` | Menyu, kategoriya, fon, xodimlar (ofitsiantlar), izohlar, buyurtmalar, bronlar, mijozlar, hisobot, foydalanuvchilar (faqat operator va kuryer) |
+| `ADMIN` | Menyu, kategoriya, fon, xodimlar (ofitsiantlar), izohlar, buyurtmalar, bronlar, mijozlar, hisobot, foydalanuvchilar (faqat operator) |
 | `OPERATOR` | Buyurtmalar, bronlar, mijozlar ro'yxati |
-| `COURIER` | Faqat kuryer ekrani |
 
 Ruxsat backendda tekshiriladi; panelda faqat keraksiz bo'limlarni yashirasiz.
 
@@ -339,22 +361,30 @@ Ruxsat backendda tekshiriladi; panelda faqat keraksiz bo'limlarni yashirasiz.
 
 | So'rov | Izoh |
 |---|---|
-| `GET /admin` | SUPER_ADMIN hammani, ADMIN o'zini hamda operator va kuryerlarni ko'radi |
+| `GET /admin` | SUPER_ADMIN hammani, ADMIN o'zini hamda operatorlarni ko'radi |
 | `POST /admin` | `{ "name", "phone", "password", "role" }` |
 | `PUT /admin/{id}` | `{ "name"?, "phone"?, "password"?, "is_active"?, "current_password"? }` |
 | `DELETE /admin/{id}` | |
 
-- `role`: SUPER_ADMIN istalganini (`SUPER_ADMIN`, `ADMIN`, `OPERATOR`, `COURIER`) yaratadi; ADMIN faqat `OPERATOR` va `COURIER` ni.
+- `role`: SUPER_ADMIN istalganini (`SUPER_ADMIN`, `ADMIN`, `OPERATOR`) yaratadi; ADMIN faqat `OPERATOR` ni.
+- Eski kuryer akkauntlari bloklangan (`is_active: false`). Super admin ro'yxatda `role: "COURIER"` ni ko'rishi mumkin — «Kuryer (eski)» deb ko'rsating, o'chirsa bo'ladi.
 - Parol: kamida 8 belgi, harf va raqam.
 - **Login yoki parolni o'zgartirishda `current_password` majburiy** — bu so'rov yuborayotgan xodimning o'z joriy paroli (boshqa xodimning parolini tiklayotgan bo'lsa ham). Formaga «Joriy parolingiz» maydonini qo'shing.
-- `is_active: false` — xodimni o'chirmasdan bloklash (kuryer ishdan ketganda tarixi saqlanadi).
+- `is_active: false` — xodimni o'chirmasdan bloklash (ishdan ketganda tarixi saqlanadi).
 - Asosiy super adminning logini va paroli serverda saqlanadi, panel orqali o'zgarmaydi (400 qaytadi).
 
 ## B3. Operator ekrani — buyurtmalar
 
 - `GET /staff/orders/active` — tugallanmagan barcha buyurtmalar. Sahifa ochilganda bir marta yuklang, keyin **socket hodisalari** bo'yicha yangilang (B8). Zaxira sifatida 60 soniyada bir marta qayta so'rang.
-- `GET /staff/orders?status=pending,preparing&type=delivery&source=site&from=2026-12-01&to=2026-12-31&phone=9012&page=1` — arxiv, sahifada 20 ta. Barcha filtrlar ixtiyoriy.
-- `GET /staff/orders/{id}` — to'liq ma'lumot: `items`, `history` (kim, qachon, qaysi holatga), `courier`, `allowed_statuses`.
+- `GET /staff/orders?status=pending,preparing&type=delivery&from=2026-12-01&to=2026-12-31&phone=9012&page=1` — arxiv, sahifada 20 ta. Barcha filtrlar ixtiyoriy.
+- `GET /staff/orders/{id}` — to'liq ma'lumot: `items`, `history` (kim, qachon, qaysi holatga), `dispatch` (Tez Yetkaz, B6), `allowed_statuses`.
+
+**Tasdiqlash.** Yangi buyurtma `pending` da turadi. Operator taomlar bor-yo'qligini tekshiradi:
+
+- «Tasdiqlash» → `{ "status": "preparing" }`. Yetkazib berish buyurtmasi shu zahoti Tez Yetkazga avtomatik ketadi — alohida so'rov kerak emas.
+- «Rad etish» → `{ "status": "cancelled", "note": "Salat tugagan" }`. Sabab mijozga ko'rinadi, shuning uchun majburiy qilib so'rang.
+
+Yetkazib berishda keyingi holatlarni (`ready`, `on_the_way`, `delivered`) Tez Yetkaz o'zi yuboradi. Operator tugmalari ham ishlayveradi — ular holat yubormay qolsa qo'lda o'tkazish uchun; bu tugmalarni ikkinchi darajali qilib ko'rsating. `pickup` va `dine_in` da holatni avvalgidek operator o'zgartiradi.
 
 Tavsiya: kanban ko'rinishi — ustunlar «Kutilmoqda», «Tayyorlanmoqda», «Tayyor», «Yo'lda».
 
@@ -369,18 +399,16 @@ Tugmalarni `allowed_statuses` bo'yicha chizing — ruxsat etilmagan o'tishga bac
 **Boshqa o'zgarishlar:** `PATCH /staff/orders/{id}`
 
 ```json
-{ "delivery_fee": 15000, "courier_id": 4, "payment_method": "cash" }
+{ "delivery_fee": 15000, "payment_method": "cash" }
 ```
 
 - `delivery_fee` — faqat to'lanmagan yetkazib berish buyurtmasida. `total` qayta hisoblanadi.
-- `courier_id` — kuryerni biriktirish; `null` — olib tashlash. Ro'yxat: `GET /admin/couriers`.
 - `payment_method` — onlayn to'lov amalga oshmasa naqdga o'tkazish (`cash` yoki `card_on_delivery`).
+- Yetkazib berish buyurtmasida ikkalasini ham **tasdiqlashdan oldin** o'zgartiring: Tez Yetkazga ketgan buyurtmada 400 qaytadi.
 
 **Onlayn to'lov:** `payme`/`click` buyurtmasi `payment_status = paid` bo'lmaguncha «Tayyorlanmoqda» ga o'tmaydi. Kartochkada «To'lov kutilmoqda» belgisini ko'rsating.
 
 `payment_status` qiymatlari: `unpaid`, `paid`, `refund_required` (to'langan buyurtma bekor qilindi — pulni Payme/Click kabinetidan qaytarish kerak; qizil belgi bilan ko'rsating), `refunded`.
-
-`source` qiymatlari: `site` (sayt) va `tez_yetkaz` (hamkor). Hamkor buyurtmasini alohida belgi bilan ajrating: uni hamkorning o'z kuryeri olib ketadi, bizning kuryerlarga ko'rinmaydi.
 
 **Hisobot** (ADMIN, SUPER_ADMIN): `GET /staff/orders/stats?from=...&to=...` → buyurtmalar soni, yetkazilganlar, tushum, bekor qilinganlar va `breakdown`.
 
@@ -396,22 +424,38 @@ Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
 - `GET /customer?q=9012&page=1` — telefon yoki ism bo'yicha qidiruv (OPERATOR va yuqori).
 - `PUT /customer/{id}/block` — `{ "is_blocked": true, "reason": "soxta buyurtma" }` (ADMIN, SUPER_ADMIN). Bloklangan mijoz buyurtma bera olmaydi.
 
-## B6. Kuryer ekrani (mobil uchun)
+## B6. Tez Yetkaz holati (`dispatch`)
 
-Kuryer telefonda ishlaydi — sodda, katta tugmali mobil sahifa kerak.
+`GET /staff/orders/active`, `/staff/orders` va `/staff/orders/{id}` javobidagi har bir buyurtmada `dispatch` bor. Tasdiqlanmagan yoki yetkazib berish bo'lmagan buyurtmada `null`.
 
-- `GET /courier/orders` → `{ "mine": [...], "available": [...] }`. Socket hodisasi kelganda yangilang (B8); zaxira sifatida 60 soniyada bir marta.
-  - `mine` — kuryerga biriktirilgan faol buyurtmalar.
-  - `available` — hali hech kim olmagan, tayyorlanayotgan yoki tayyor buyurtmalar.
-- `POST /courier/orders/{id}/take` — bo'sh buyurtmani olish. Boshqa kuryer ulgurgan bo'lsa 409.
-- `PATCH /courier/orders/{id}/status` — `{ "status": "on_the_way" }` yoki `{ "status": "delivered" }`.
-- `GET /courier/orders/history` — yakunlangan oxirgi 50 ta.
+```json
+"dispatch": {
+  "status": "sent",
+  "attempts": 1,
+  "next_attempt_at": "2026-12-21T14:20:01.000Z",
+  "sent_at": "2026-12-21T14:20:01.120Z",
+  "last_error": null,
+  "external_id": "TY-1001",
+  "cancel_state": null,
+  "courier_name": "Jasur",
+  "courier_phone": "+998901234567",
+  "last_callback_at": "2026-12-21T14:35:00.000Z"
+}
+```
 
-Buyurtma kartochkasida: `customer_name`, `customer_phone` (qo'ng'iroq tugmasi), `address`, xaritada ochish tugmasi (`lat`/`lng` → `https://yandex.uz/maps/?rtext=~{lat},{lng}`), taomlar, `comment`.
+| `dispatch.status` | Kartochkada ko'rsatiladigan matn | Rang | «Qayta yuborish» |
+|---|---|---|---|
+| `queued`, `sending` | «Tez Yetkazga yuborilmoqda». `last_error` bo'lsa uni ham | sariq | yo'q |
+| `sent` | «Tez Yetkaz qabul qildi» + `external_id` | yashil | yo'q |
+| `failed` | «Yuborilmadi» + `last_error` | qizil | **bor** |
+| `not_configured` | «Tez Yetkaz ulanmagan — o'zingiz bog'laning» | kulrang | bor |
+| `cancelled` | «Yuborish bekor qilindi» | kulrang | yo'q |
 
-**`to_collect`** — kuryer mijozdan olishi kerak bo'lgan summa. Onlayn to'langan buyurtmada `0`. Buni yirik qilib ko'rsating.
+**Qayta yuborish:** `POST /staff/orders/{id}/dispatch` (tanasi bo'sh) → yangilangan buyurtma. Buyurtma `preparing` yoki `ready` bo'lishi kerak (aks holda 400); allaqachon yuborilgan yoki yuborilayotgan bo'lsa 409.
 
-Tugmalar ketma-ketligi: «Oldim, yo'lga chiqdim» (`ready → on_the_way`) → «Yetkazdim» (`on_the_way → delivered`). Buyurtma hali tayyor bo'lmasa (`preparing`), yo'lga chiqish tugmasi o'chiq turadi.
+**`cancel_state: "call_required"`** — buyurtma bekor qilindi, lekin Tez Yetkazga avtomatik xabar berib bo'lmadi. Qizil ogohlantirish: «Tez Yetkazga qo'ng'iroq qilib, bekor qilinganini ayting».
+
+`courier_name` va `courier_phone` ni Tez Yetkaz yuboradi (bo'lmasligi mumkin).
 
 ## B7. Menyu — stop-list
 
@@ -460,8 +504,8 @@ Logout paytida `socket.disconnect()` chaqiring. Token yangilansa (qayta login), 
 
 | Hodisa | Qachon |
 |---|---|
-| `order:new` | Operator ko'rishi kerak bo'lgan yangi buyurtma: naqd/karta buyurtma yaratildi, onlayn buyurtma **to'landi**, yoki hamkordan (Tez Yetkaz) keldi. **Ovozli signal shu hodisada** |
-| `order:updated` | Buyurtma o'zgardi: holat, kuryer, yetkazish narxi, to'lov, bekor qilish |
+| `order:new` | Operator ko'rishi kerak bo'lgan yangi buyurtma: naqd/karta buyurtma yaratildi, onlayn buyurtma **to'landi**. **Ovozli signal shu hodisada** |
+| `order:updated` | Buyurtma o'zgardi: holat, Tez Yetkaz, yetkazish narxi, to'lov, bekor qilish |
 | `reservation:new` | Yangi bron (ovozli signal) |
 | `reservation:updated` | Bron holati o'zgardi |
 
@@ -476,14 +520,13 @@ Buyurtma hodisasining tanasi:
   "total": 52000,
   "payment_method": "cash",
   "payment_status": "unpaid",
-  "courier_id": null,
   "customer_name": "Ali Valiyev",
   "scheduled_at": null,
   "reason": "created"
 }
 ```
 
-`reason` qiymatlari: `created`, `paid`, `awaiting_payment` (onlayn to'lov kutilmoqda — signalsiz), `status`, `assigned` (kuryer o'zgardi), `edited` (narx yoki to'lov usuli), `cancelled`.
+`reason` qiymatlari: `created`, `paid`, `awaiting_payment` (onlayn to'lov kutilmoqda — signalsiz), `status`, `edited` (narx yoki to'lov usuli), `cancelled`, `partner_cancelled` (Tez Yetkaz bekor qildi), `courier` (kuryer ma'lumoti keldi), `dispatch_sent`, `dispatch_failed` (Tez Yetkazga yuborilmadi).
 
 Bron hodisasining tanasi: `{ "id", "status", "reserved_at", "guests", "customer_name" }`.
 
@@ -492,15 +535,6 @@ Bron hodisasining tanasi: `{ "id", "status", "reserved_at", "guests", "customer_
 - ro'yxat ekranida — `GET /staff/orders/active` ni qayta so'rang (yoki faqat shu kartochkani `GET /staff/orders/{id}` bilan yangilang);
 - ochiq turgan buyurtma oynasi shu `id` bo'lsa — uni ham yangilang;
 - bir vaqtda bir nechta hodisa kelsa, so'rovlarni birlashtiring (masalan 300 ms kutib, bitta so'rov yuboring).
-
-### Kuryer hodisalari
-
-| Hodisa | Tanasi | Qachon |
-|---|---|---|
-| `courier:order` | `{ "id", "status", "reason" }` | Kuryerning **o'z** buyurtmasi o'zgardi. `reason: "assigned"` — unga yangi buyurtma biriktirildi (ovozli signal); `"unassigned"` — buyurtma undan olindi; `"status"`, `"cancelled"` |
-| `courier:available` | `{ "id", "status", "available" }` | Bo'sh buyurtmalar ro'yxati o'zgardi. `available: true` — yangi bo'sh buyurtma paydo bo'ldi (ovozli signal) |
-
-Har ikkala hodisada `GET /courier/orders` ni qayta so'rang. Kuryerga boshqa kuryerlarning buyurtmalari haqida mijoz ma'lumoti yuborilmaydi.
 
 ### Ovoz
 
@@ -514,17 +548,15 @@ Brauzer foydalanuvchi sahifada biror narsa bosmaguncha ovoz chiqarishga ruxsat b
 |---|---|---|
 | Operator, admin, super admin | `order:new` | Yangi buyurtma signali |
 | Operator, admin, super admin | `reservation:new` | Qisqaroq signal |
-| Kuryer | `courier:order` (`reason: "assigned"`) | Yangi buyurtma signali |
-| Kuryer | `courier:available` (`available: true`) | Qisqaroq signal |
+| Operator, admin, super admin | `order:updated`, `reason`: `dispatch_failed` yoki `partner_cancelled` | Ogohlantirish signali |
 
-`order:updated` da ovoz qo'ymang — aks holda har bir holat o'zgarishida jiringlaydi.
+`order:updated` ning boshqa `reason` larida ovoz qo'ymang — aks holda har bir holat o'zgarishida jiringlaydi.
 
 Tavsiyalar:
 
 - Tasdiqlanmagan (`pending`) buyurtma turgan bo'lsa, signalni har 20–30 soniyada takrorlang — operator eshitmay qolmasin. Buyurtma qabul qilingach to'xtating.
 - Sozlamalarda ovozni o'chirish/yoqish va balandlik; tanlovni `localStorage` da saqlang.
 - Varaq (tab) fonda bo'lsa, sarlavhani o'zgartiring: `(2) Yangi buyurtma`. Ruxsat berilgan bo'lsa `Notification` ham ko'rsating.
-- Telefon ekranini o'chirib qo'ygan kuryerda brauzer socketni uzadi — ekran yonganda `ready` hodisasida ro'yxat yangilanadi. Kuryerga buyurtma biriktirilganda Telegram orqali ham xabar yuborish kerak bo'lsa, ayting — backendga qo'shamiz.
 
 ### Zaxira (polling)
 
@@ -545,7 +577,7 @@ Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniya
 - [ ] Yetkazib berishda xaritadan nuqta tanlamasdan yuborib bo'lmaydi.
 - [ ] `is_available: false` taomni savatga qo'shib bo'lmaydi.
 - [ ] 429 da tugma o'chadi va sanoq ko'rsatiladi.
-- [ ] Kuzatish sahifasi holatni o'zi yangilaydi; «yo'lda» bo'lganda kuryer ko'rinadi.
+- [ ] Kuzatish sahifasi holatni o'zi yangilaydi; «yo'lda» bo'lganda kuryer (ma'lumoti kelgan bo'lsa) ko'rinadi.
 - [ ] Bron: 30 daqiqalik vaqt, tasdiqdan keyin yaratiladi, oldindan taom qo'shsa bo'ladi.
 
 **Panel**
@@ -557,5 +589,6 @@ Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniya
 - [ ] Chiqishda (logout) socket uziladi.
 - [ ] Holat tugmalari `allowed_statuses` bo'yicha.
 - [ ] To'lanmagan onlayn buyurtmani tayyorlashga o'tkazib bo'lmaydi; naqdga o'tkazish ishlaydi.
-- [ ] Kuryer faqat o'z buyurtmalarini va bo'shlarini ko'radi; `to_collect` to'g'ri.
+- [ ] Tasdiqlangan yetkazib berish buyurtmasida Tez Yetkaz holati ko'rinadi; `failed` da «Qayta yuborish» ishlaydi.
+- [ ] Panelda kuryer roli, kuryer ekrani va kuryer tanlash qolmagan.
 - [ ] Parol yoki login o'zgartirishda joriy parol so'raladi.

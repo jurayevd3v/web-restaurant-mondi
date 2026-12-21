@@ -12,8 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsIn } from 'class-validator';
-import { COURIER, ORDER_STAFF_ROLES } from '../admin/admin-roles';
+import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import {
   AuthCustomer,
   CurrentCustomer,
@@ -28,11 +27,6 @@ import {
   UpdateOrderStatusDto,
 } from './dto/order.dto';
 import { OrdersService } from './orders.service';
-
-class CourierStatusDto {
-  @IsIn(['on_the_way', 'delivered'])
-  status: string;
-}
 
 @ApiTags('Orders — mijoz')
 @Controller('orders')
@@ -161,7 +155,7 @@ export class StaffOrdersController {
   @ApiOperation({
     summary: 'Holatni o‘zgartirish',
     description:
-      "pending → preparing → ready → on_the_way → delivered (olib ketish/kafeda: ready → delivered). Istalgan bosqichda cancelled. Onlayn to'lovli buyurtma to'lanmaguncha preparing ga o'tmaydi.",
+      "pending → preparing → ready → on_the_way → delivered (olib ketish/kafeda: ready → delivered). Istalgan bosqichda cancelled. Yetkazib berish buyurtmasi preparing ga o'tganda Tez Yetkazga avtomatik yuboriladi. Onlayn to'lovli buyurtma to'lanmaguncha preparing ga o'tmaydi.",
   })
   @Auth(...ORDER_STAFF_ROLES)
   @Patch(':id/status')
@@ -174,7 +168,7 @@ export class StaffOrdersController {
   }
 
   @ApiOperation({
-    summary: 'Yetkazish narxi, kuryer yoki to‘lov usulini o‘zgartirish',
+    summary: 'Yetkazish narxi yoki to‘lov usulini o‘zgartirish',
   })
   @Auth(...ORDER_STAFF_ROLES)
   @Patch(':id')
@@ -185,51 +179,19 @@ export class StaffOrdersController {
   ) {
     return this.service.update(id, dto, user);
   }
-}
-
-@ApiTags('Orders — kuryer')
-@Controller('courier/orders')
-export class CourierOrdersController {
-  constructor(private readonly service: OrdersService) {}
 
   @ApiOperation({
-    summary: 'Kuryer ekrani',
+    summary: 'Tez Yetkazga qayta yuborish',
     description:
-      '`mine` — o‘ziga biriktirilgan, `available` — hali hech kim olmagan buyurtmalar.',
+      'Avtomatik yuborish muvaffaqiyatsiz bo‘lganda (`dispatch.status`: failed yoki not_configured).',
   })
-  @Auth(COURIER)
-  @Get()
-  board(@CurrentUser() user: AuthUser) {
-    return this.service.courierBoard(user);
-  }
-
-  @ApiOperation({
-    summary: 'Kuryerning yakunlangan buyurtmalari (oxirgi 50 ta)',
-  })
-  @Auth(COURIER)
-  @Get('history')
-  history(@CurrentUser() user: AuthUser) {
-    return this.service.courierHistory(user);
-  }
-
-  @ApiOperation({ summary: 'Bo‘sh buyurtmani o‘ziga olish' })
-  @Auth(COURIER)
+  @Auth(...ORDER_STAFF_ROLES)
   @HttpCode(200)
-  @Post(':id/take')
-  take(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
-    return this.service.courierTake(id, user);
-  }
-
-  @ApiOperation({
-    summary: 'O‘z buyurtmasini «yo‘lda» yoki «yetkazildi» qilish',
-  })
-  @Auth(COURIER)
-  @Patch(':id/status')
-  setStatus(
+  @Post(':id/dispatch')
+  dispatch(
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto: CourierStatusDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.courierSetStatus(id, dto.status, user);
+    return this.service.redispatch(id, user);
   }
 }

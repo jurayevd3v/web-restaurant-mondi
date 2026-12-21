@@ -25,7 +25,7 @@ import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
-import { canManageRole, COURIER, SUPER_ADMIN } from './admin-roles';
+import { canManageRole, SUPER_ADMIN } from './admin-roles';
 import { normalizeUzPhone } from '../common/phone';
 import { AuthUser } from '../decorators/current-user.decorator';
 
@@ -272,15 +272,6 @@ export class AdminService implements OnModuleInit {
     );
   }
 
-  /** Buyurtmaga biriktirish uchun faol kuryerlar (operator ham ko'radi). */
-  async getCouriers() {
-    return this.repo.findAll({
-      where: { role: COURIER, is_active: true },
-      attributes: ['id', 'name', 'phone'],
-      order: [['name', 'ASC']],
-    });
-  }
-
   async getOne(id: number): Promise<Admin> {
     const admin = await this.repo.findByPk(id);
     if (!admin) throw new NotFoundException('Xodim topilmadi');
@@ -324,7 +315,7 @@ export class AdminService implements OnModuleInit {
    * Qoidalar:
    * - har bir xodim o'z ismi, logini va parolini o'zgartira oladi;
    * - boshqa xodimni faqat uning rolini boshqara oladigan xodim o'zgartiradi
-   *   (SUPER_ADMIN → hamma, ADMIN → OPERATOR va COURIER);
+   *   (SUPER_ADMIN → hamma, ADMIN → OPERATOR);
    * - root super admin logini va paroli faqat .env orqali o'zgaradi;
    * - login yoki parol o'zgarsa, so'rov yuborayotgan xodim O'Z joriy parolini kiritadi
    *   (token o'g'irlangan bo'lsa ham akkauntni egallab bo'lmaydi);

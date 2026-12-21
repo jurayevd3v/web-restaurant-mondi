@@ -4,11 +4,12 @@ import {
   DataType,
   ForeignKey,
   HasMany,
+  HasOne,
   Model,
   Table,
 } from 'sequelize-typescript';
-import { Admin } from '../../admin/models/admin.model';
 import { Customer } from '../../customer/models/customer.model';
+import { OrderDispatch } from './order-dispatch.model';
 import { OrderItem } from './order-item.model';
 import { OrderStatusLog } from './order-status-log.model';
 
@@ -17,7 +18,6 @@ import { OrderStatusLog } from './order-status-log.model';
   indexes: [
     { fields: ['status', 'createdAt'] },
     { fields: ['customer_id', 'createdAt'] },
-    { fields: ['courier_id', 'status'] },
     { unique: true, fields: ['source', 'external_id'] },
     { unique: true, fields: ['track_token'] },
   ],
@@ -26,7 +26,7 @@ export class Order extends Model<Order, Record<string, unknown>> {
   @Column({ type: DataType.INTEGER, autoIncrement: true, primaryKey: true })
   id: number;
 
-  /** site | tez_yetkaz */
+  /** site */
   @Column({ type: DataType.STRING(20), allowNull: false, defaultValue: 'site' })
   source: string;
 
@@ -102,17 +102,15 @@ export class Order extends Model<Order, Record<string, unknown>> {
   @Column({ type: DataType.INTEGER, allowNull: false })
   total: number;
 
-  @ForeignKey(() => Admin)
-  @Column({ type: DataType.INTEGER, allowNull: true })
-  courier_id: number | null;
-  @BelongsTo(() => Admin, { onDelete: 'SET NULL' })
-  courier: Admin;
-
   @Column({ type: DataType.STRING(255), allowNull: true })
   cancel_reason: string | null;
 
   @Column({ type: DataType.INTEGER, allowNull: true })
   reservation_id: number | null;
+
+  /** Tez Yetkazga yuborilish holati (faqat yetkazib berishda, tasdiqlangach). */
+  @HasOne(() => OrderDispatch, { onDelete: 'CASCADE' })
+  dispatch: OrderDispatch | null;
 
   @HasMany(() => OrderItem, { onDelete: 'CASCADE' })
   items: OrderItem[];

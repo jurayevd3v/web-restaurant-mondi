@@ -1,8 +1,8 @@
 /** Buyurtma holatlari. */
 export const OrderStatus = {
-  /** Kutilmoqda: operator hali tasdiqlamagan (yoki onlayn to'lov kutilmoqda). */
+  /** Kutilmoqda: kafe taomlar borligini hali tasdiqlamagan (yoki onlayn to'lov kutilmoqda). */
   PENDING: 'pending',
-  /** Oshxonada tayyorlanmoqda. */
+  /** Kafe tasdiqladi, tayyorlanmoqda. Yetkazib berish buyurtmasi shu paytda Tez Yetkazga ketadi. */
   PREPARING: 'preparing',
   /** Tayyor: kuryerni yoki mijozni kutmoqda. */
   READY: 'ready',
@@ -50,7 +50,6 @@ export const PaymentStatus = {
 
 export const OrderSource = {
   SITE: 'site',
-  TEZ_YETKAZ: 'tez_yetkaz',
 } as const;
 
 /** Ruxsat etilgan o'tishlar. Yetkazib berish va olib ketish/kafeda yo'li farq qiladi. */
@@ -73,9 +72,25 @@ export function nextStatuses(status: string, type: string): string[] {
   }
 }
 
+/** Tez Yetkaz yubora oladigan holatlar, jarayon tartibida (oxirgisi — bekor qilish). */
+const PARTNER_FLOW: string[] = [
+  OrderStatus.PREPARING,
+  OrderStatus.READY,
+  OrderStatus.ON_THE_WAY,
+  OrderStatus.DELIVERED,
+];
+export const PARTNER_STATUSES = [...PARTNER_FLOW, OrderStatus.CANCELLED];
+
+/** Hamkor oraliq holatni tashlab ketishi mumkin (preparing → on_the_way), lekin orqaga qaytara olmaydi. */
+export function partnerNextStatuses(status: string): string[] {
+  const at = PARTNER_FLOW.indexOf(status);
+  if (at === -1 || status === OrderStatus.DELIVERED) return [];
+  return [...PARTNER_FLOW.slice(at + 1), OrderStatus.CANCELLED];
+}
+
 export const STATUS_LABEL_UZ: Record<string, string> = {
   pending: 'Kutilmoqda',
-  preparing: 'Oshxonada tayyorlanmoqda',
+  preparing: 'Tasdiqlandi, tayyorlanmoqda',
   ready: 'Tayyor',
   on_the_way: "Jo'natildi — kuryer yo'lda",
   delivered: 'Yetkazildi',

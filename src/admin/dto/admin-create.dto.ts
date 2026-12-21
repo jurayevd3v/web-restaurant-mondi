@@ -9,7 +9,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { normalizeUzPhone, UZ_PHONE_REGEX } from '../../common/phone';
-import { ADMIN, COURIER, OPERATOR, SUPER_ADMIN } from '../admin-roles';
+import { STAFF_ROLES } from '../admin-roles';
 
 export class AdminCreateDto {
   @ApiProperty({ example: 'Ali Valiyev', description: 'Xodim ismi' })
@@ -42,10 +42,9 @@ export class AdminCreateDto {
   password: string;
 
   @ApiProperty({
-    enum: [SUPER_ADMIN, ADMIN, OPERATOR, COURIER],
-    description:
-      'SUPER_ADMIN istalgan rolni, ADMIN faqat OPERATOR va COURIER ni yaratadi',
+    enum: STAFF_ROLES,
+    description: 'SUPER_ADMIN istalgan rolni, ADMIN faqat OPERATOR ni yaratadi',
   })
-  @IsIn([SUPER_ADMIN, ADMIN, OPERATOR, COURIER])
+  @IsIn(STAFF_ROLES)
   role: string;
 }

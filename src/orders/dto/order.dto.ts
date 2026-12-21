@@ -159,16 +159,6 @@ export class UpdateOrderDto {
   delivery_fee?: number;
 
   @ApiPropertyOptional({
-    description: 'Kuryer (xodim ID). null — kuryerni olib tashlash',
-    nullable: true,
-  })
-  @IsOptional()
-  @ValidateIf((o) => o.courier_id !== null)
-  @IsInt()
-  @Min(1)
-  courier_id?: number | null;
-
-  @ApiPropertyOptional({
     enum: ['cash', 'card_on_delivery'],
     description:
       "Onlayn to'lov amalga oshmasa, operator naqdga o'tkazishi mumkin",

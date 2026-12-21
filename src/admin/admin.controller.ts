@@ -22,7 +22,7 @@ import { AdminCreateDto } from './dto/admin-create.dto';
 import { AdminLoginDto } from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
-import { ORDER_STAFF_ROLES, STAFF_ROLES } from './admin-roles';
+import { STAFF_ROLES } from './admin-roles';
 
 @ApiTags('Admin')
 @Controller('admin')
@@ -32,7 +32,7 @@ export class AdminController {
   @ApiOperation({
     summary: 'Xodim yaratish',
     description:
-      'SUPER_ADMIN istalgan rolni (SUPER_ADMIN, ADMIN, OPERATOR, COURIER), ADMIN faqat OPERATOR va COURIER ni yaratadi. Login — telefon raqam.',
+      'SUPER_ADMIN istalgan rolni (SUPER_ADMIN, ADMIN, OPERATOR), ADMIN faqat OPERATOR ni yaratadi. Login — telefon raqam.',
   })
   @Auth()
   @Throttle({ long: { limit: 10, ttl: 60_000 } })
@@ -105,20 +105,9 @@ export class AdminController {
   }
 
   @ApiOperation({
-    summary: 'Faol kuryerlar',
-    description:
-      'Buyurtmaga kuryer biriktirish uchun. OPERATOR, ADMIN, SUPER_ADMIN.',
-  })
-  @Auth(...ORDER_STAFF_ROLES)
-  @Get('couriers')
-  async getCouriers() {
-    return this.service.getCouriers();
-  }
-
-  @ApiOperation({
     summary: "Xodimlar ro'yxati",
     description:
-      "SUPER_ADMIN hammani, ADMIN o'zini hamda OPERATOR va COURIER larni ko'radi.",
+      "SUPER_ADMIN hammani, ADMIN o'zini hamda OPERATOR larni ko'radi.",
   })
   @Auth()
   @Get()
@@ -139,7 +128,7 @@ export class AdminController {
   @ApiOperation({
     summary: "Xodimni o'chirish",
     description:
-      "SUPER_ADMIN istalgan xodimni, ADMIN faqat OPERATOR va COURIER ni. O'zini va asosiy super adminni o'chirib bo'lmaydi.",
+      "SUPER_ADMIN istalgan xodimni, ADMIN faqat OPERATOR ni. O'zini va asosiy super adminni o'chirib bo'lmaydi.",
   })
   @Auth()
   @Delete(':id')

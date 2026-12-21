@@ -1,167 +1,131 @@
-# Mondi Cafe × Tez Yetkaz — buyurtma yuborish API
+# Mondi Cafe × Tez Yetkaz — integratsiya
 
-Bu hujjat Tez Yetkaz tizimidan Mondi Cafe'ga buyurtma yuborish uchun. Uchta so'rov bor: buyurtma yuborish, holatini bilish, bekor qilish.
+## Jarayon
 
-## Ulanish
+1. Mijoz Mondi Cafe saytida yetkazib berish buyurtmasini beradi.
+2. Kafe xodimi taomlar borligini tekshirib, tasdiqlaydi.
+3. Tasdiqlangan zahoti buyurtma **Tez Yetkaz API'siga** yuboriladi.
+4. Tez Yetkaz buyurtmani oshxonaga yo'naltiradi va kuryer jo'natadi.
+5. Tez Yetkaz holat o'zgarganda **Mondi API'siga** xabar beradi. Mijoz va kafe jarayonni saytda ko'radi.
 
-| | |
+---
+
+## 1. Tez Yetkazdan bizga kerak bo'ladigan narsalar
+
+| Nima | Izoh |
 |---|---|
-| Asosiy manzil | `https://dev.mondicafe.uz/api/partners/tez-yetkaz` |
-| Protokol | HTTPS, JSON (`Content-Type: application/json`) |
-| Avtorizatsiya | `Authorization: Bearer <TOKEN>` — har bir so'rovda |
-| Token | Mondi Cafe tomonidan alohida, xavfsiz kanal orqali beriladi |
-| Limit | bitta IP dan soniyasiga 10 ta, daqiqasiga 120 ta so'rov |
+| Buyurtma qabul qiladigan manzil (POST, `https://`) | majburiy |
+| Token | `Authorization: Bearer <token>` ko'rinishida yuboramiz |
+| Bekor qilish manzili | ixtiyoriy. Bo'lmasa kafe xodimi qo'ng'iroq qiladi |
+| Sinov (test) manzili yoki sinov tokeni | ixtiyoriy, lekin tavsiya etiladi |
 
-Tokenni kodda ochiq saqlamang va mijoz ilovasiga (brauzer, mobil) joylamang — faqat serveringizdan yuboring. Token tarqalib ketsa, darhol xabar bering: yangisi beriladi.
+API'ingiz formati quyidagidan boshqacha bo'lsa, hujjatingizni yuboring — o'zimiz moslaymiz.
 
-## 1. Buyurtma yuborish
-
-`POST /orders`
+### Biz yuboradigan buyurtma
 
 ```json
 {
-  "external_id": "TY-100245",
-  "customer_name": "Sardor Karimov",
-  "customer_phone": "+998941234567",
-  "address": "Guliston sh., Navoiy ko'chasi 5-uy, 12-xonadon",
-  "lat": 40.4901,
-  "lng": 68.7812,
-  "comment": "Domofon ishlamaydi, qo'ng'iroq qiling",
-  "payment_method": "partner",
-  "is_paid": true,
-  "delivery_fee": 12000,
+  "order_id": 152,
+  "customer_name": "Ali Valiyev",
+  "customer_phone": "+998901234567",
+  "address": "Guliston sh., 4-mikrorayon, 12-uy, 5-xonadon",
+  "lat": 40.4897,
+  "lng": 68.7842,
+  "comment": "Domofon ishlamaydi",
+  "scheduled_at": null,
+  "payment_method": "cash",
+  "is_paid": false,
+  "to_collect": 70000,
+  "items_total": 60000,
+  "delivery_fee": 10000,
+  "total": 70000,
   "items": [
-    { "menu_id": 36, "quantity": 2 },
-    { "name": "Maxsus sous", "price": 5000, "quantity": 1 }
-  ]
+    { "menu_id": 36, "name": "Капучино", "price": 30000, "quantity": 2 }
+  ],
+  "created_at": "2026-12-21T14:20:00.565Z"
 }
 ```
 
-| Maydon | Turi | Majburiy | Izoh |
-|---|---|---|---|
-| `external_id` | matn, 1–64 | ha | Sizning tizimingizdagi buyurtma raqami. Harf, raqam va `_ . : -` |
-| `customer_name` | matn, 1–150 | ha | |
-| `customer_phone` | matn | ha | `+998901234567` ko'rinishida |
-| `address` | matn, 3–500 | ha | Yozma manzil |
-| `lat`, `lng` | son | yo'q | Koordinata (bo'lsa yuboring) |
-| `comment` | matn, 500 gacha | yo'q | |
-| `payment_method` | `cash` \| `card_on_delivery` \| `partner` | ha | `partner` — mijoz sizning ilovangizda to'lagan |
-| `is_paid` | boolean | yo'q | Yuborilmasa: `payment_method = partner` bo'lsa `true`, aks holda `false` |
-| `delivery_fee` | butun son, so'm | yo'q | Yetkazish narxi |
-| `items` | massiv, 1–100 | ha | Pastga qarang |
-
-**Taomlar (`items`).** Har bir satr ikki usuldan biri bilan beriladi:
-
-- `menu_id` + `quantity` — tavsiya etiladi. Nom va narx Mondi menyusidan olinadi. Menyu va ID lar: `GET https://dev.mondicafe.uz/api/menu` (tokensiz, ochiq). Menyudagi `is_available: false` taomni buyurtma qilib bo'lmaydi.
-- `name` + `price` + `quantity` — menyuda yo'q satr uchun. `price` — bir dona narxi, butun so'mda.
-
-Barcha summalar butun so'mda (tiyinsiz).
-
-**Javob — `201 Created`** (yangi buyurtma):
-
-```json
-{
-  "created": true,
-  "order": {
-    "order_id": 152,
-    "external_id": "TY-100245",
-    "status": "pending",
-    "status_label": "Kutilmoqda",
-    "payment_method": "partner",
-    "payment_status": "paid",
-    "items_total": 47000,
-    "delivery_fee": 12000,
-    "total": 59000,
-    "cancel_reason": null,
-    "items": [
-      { "menu_id": 36, "name": "Капучино", "price": 21000, "quantity": 2 },
-      { "menu_id": null, "name": "Maxsus sous", "price": 5000, "quantity": 1 }
-    ],
-    "created_at": "2026-12-16T09:51:28.437Z",
-    "updated_at": "2026-12-16T09:51:28.437Z"
-  }
-}
-```
-
-**Takroriy so'rov xavfsiz.** Xuddi shu `external_id` qayta yuborilsa, yangi buyurtma yaratilmaydi: `200 OK`, `"created": false` va avvalgi buyurtma qaytadi. Shuning uchun javob kelmay qolsa (tarmoq uzilishi, timeout), so'rovni o'sha `external_id` bilan bemalol takrorlang.
-
-## 2. Buyurtma holati
-
-`GET /orders/{external_id}`
-
-Javob — yuqoridagi `order` obyekti.
-
-| `status` | Ma'nosi |
+| Maydon | Izoh |
 |---|---|
-| `pending` | Kutilmoqda — kafe hali tasdiqlamagan |
-| `preparing` | Oshxonada tayyorlanmoqda |
-| `ready` | Tayyor — kuryer olib ketishi mumkin |
-| `on_the_way` | Kuryerga topshirildi, yo'lda |
-| `delivered` | Yetkazildi (yakuniy) |
-| `cancelled` | Bekor qilindi (yakuniy), sababi `cancel_reason` da |
+| `order_id` | Mondi buyurtma raqami. Holat yuborishda shu raqam ishlatiladi |
+| `to_collect` | **Kuryer mijozdan oladigan summa.** Oldindan to'langan bo'lsa `0` |
+| `payment_method` | `cash`, `card_on_delivery`, `payme`, `click` |
+| `scheduled_at` | Mijoz tanlagan vaqt (ISO 8601) yoki `null` — imkon qadar tezroq |
+| `comment` | bo'lmasligi mumkin (`null`) |
 
-Holatni 15–30 soniyada bir marta so'rash yetarli.
+Barcha summalar butun so'mda.
 
-**Holat haqida avtomatik xabar (ixtiyoriy).** Agar serveringizda qabul qiluvchi manzil bo'lsa, uni bizga bering — holat har o'zgarganda shu manzilga `POST` yuboramiz:
+**Kutiladigan javob:** istalgan `2xx` — qabul qilindi. Javobda `{ "id": "..." }` bo'lsa, uni sizning raqamingiz sifatida saqlaymiz.
 
-```json
-{ "external_id": "TY-100245", "order_id": 152, "status": "ready", "cancel_reason": null }
-```
+**Takroriy so'rov.** 10 soniyada javob kelmasa yoki `5xx`, `408`, `425`, `429` qaytsa, so'rovni 10 soniya, 30 soniya, 1, 2 va 5 daqiqadan keyin takrorlaymiz. Shuning uchun **bir xil `order_id` ikkinchi marta kelsa yangi buyurtma yaratmang** va `2xx` qaytaring. Xuddi shu qiymat `Idempotency-Key: mondi-152` sarlavhasida ham bor. Boshqa `4xx` da takrorlamaymiz, kafe xodimini ogohlantiramiz.
 
-Xohlasangiz, so'rovlarimizga `Authorization: Bearer <sizning tokeningiz>` sarlavhasini qo'shamiz. Xabar yetib bormasa qayta yuborilmaydi, shuning uchun holatni `GET` orqali ham tekshirib turing.
+### Bekor qilish (manzil berilgan bo'lsa)
 
-## 3. Buyurtmani bekor qilish
-
-`POST /orders/{external_id}/cancel`
+Kafe yuborilgan buyurtmani bekor qilsa, POST qilamiz:
 
 ```json
-{ "reason": "Mijoz voz kechdi" }
+{ "order_id": 152, "reason": "Mijoz voz kechdi" }
 ```
 
-`reason` ixtiyoriy. Javob — `200 OK` va yangilangan `order`. Allaqachon bekor qilingan buyurtma uchun ham `200`. Yetkazilgan (`delivered`) buyurtmani bekor qilib bo'lmaydi — `400`.
+Manzilda raqam bo'lishi mumkin: `https://.../orders/{order_id}/cancel`.
 
-## Xatolar
+---
 
-Xato javobi doim shu ko'rinishda:
+## 2. Holatni Mondi Cafe'ga yuborish
+
+`POST https://dev.mondicafe.uz/api/partners/tez-yetkaz/orders/{order_id}/status`
+
+```
+Authorization: Bearer <Mondi bergan token>
+Content-Type: application/json
+```
 
 ```json
-{
-  "statusCode": 400,
-  "error": "Bad Request",
-  "message": ["customer_phone noto'g'ri"],
-  "path": "/api/partners/tez-yetkaz/orders",
-  "timestamp": "2026-12-16T09:51:28.437Z"
-}
+{ "status": "on_the_way", "courier_name": "Jasur", "courier_phone": "+998901234567" }
 ```
 
-`message` — matn yoki matnlar ro'yxati.
+| `status` | Qachon yuboriladi |
+|---|---|
+| `preparing` | Oshxona tayyorlayapti (buyurtma bizda tasdiqlangandan beri shu holatda) |
+| `ready` | Taom tayyor |
+| `on_the_way` | Kuryer oldi, yo'lda |
+| `delivered` | Mijozga topshirildi (yakuniy) |
+| `cancelled` | Bekor qilindi (yakuniy). `reason` ni ham yuboring |
+
+| Maydon | Majburiy | Izoh |
+|---|---|---|
+| `status` | ha | yuqoridagi qiymatlardan biri |
+| `courier_name` | yo'q | 100 belgigacha. Mijozga «yo'lda» holatida ko'rinadi |
+| `courier_phone` | yo'q | `+998901234567` |
+| `reason` | yo'q | 255 belgigacha |
+
+Oraliq holatni tashlab ketish mumkin (masalan, `preparing` dan to'g'ri `on_the_way` ga). Jadvalda yo'q maydon yuborilsa 400 qaytadi.
+
+**Javob — `200`:**
+
+```json
+{ "order_id": 152, "status": "on_the_way", "applied": true }
+```
+
+`applied: false` — bu holat allaqachon qo'yilgan yoki kechikib kelgan (buyurtma undan oldinga o'tgan). Bu xato emas, takrorlash kerak emas.
 
 | Kod | Sabab | Nima qilish kerak |
 |---|---|---|
-| 400 | Maydon noto'g'ri, taom topilmadi yoki vaqtincha yo'q | So'rovni tuzating; takrorlash foyda bermaydi |
-| 401 | Token yo'q yoki noto'g'ri | Tokenni tekshiring |
-| 404 | Bunday `external_id` yo'q | |
-| 429 | Limit oshdi | Javobdagi `retry_after` (soniya) dan keyin takrorlang |
-| 5xx | Bizning tomonda nosozlik | 5–10 soniyadan keyin o'sha `external_id` bilan takrorlang |
-
-## Sinash uchun misol
+| 400 | Maydon noto'g'ri | So'rovni tuzating |
+| 401 | Token noto'g'ri | Tokenni tekshiring |
+| 404 | Bunday buyurtma sizga yuborilmagan | `order_id` ni tekshiring |
+| 409 | Buyurtma yakunlangan yoki holat ayni paytda boshqa joydan o'zgardi | Yakunlangan bo'lsa to'xtating, aks holda bir marta takrorlang |
+| 429 | Limit: soniyasiga 10, daqiqasiga 120 so'rov | `retry_after` soniyadan keyin |
+| 5xx | Bizda nosozlik | 5–10 soniyadan keyin takrorlang |
 
 ```bash
-curl -X POST https://dev.mondicafe.uz/api/partners/tez-yetkaz/orders \
+curl -X POST https://dev.mondicafe.uz/api/partners/tez-yetkaz/orders/152/status \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{
-    "external_id": "TEST-001",
-    "customer_name": "Sinov",
-    "customer_phone": "+998901234567",
-    "address": "Guliston, sinov manzili 1",
-    "payment_method": "cash",
-    "items": [{ "name": "Sinov taomi", "price": 1000, "quantity": 1 }]
-  }'
+  -d '{"status":"on_the_way","courier_name":"Jasur","courier_phone":"+998901234567"}'
 ```
 
-Sinov buyurtmalarini `external_id` ni `TEST-` bilan boshlab yuboring va keyin bekor qiling — kafe xodimlari ularni ajrata oladi.
+Tokenni faqat serveringizda saqlang. Tarqalib ketsa darhol xabar bering — yangisini beramiz.
 
-## Aloqa
-
-Texnik savollar va token bo'yicha: Mondi Cafe, +998 91 501 24 24.
+Aloqa: Mondi Cafe, +998 91 501 24 24.
