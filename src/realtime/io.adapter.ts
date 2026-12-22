@@ -8,8 +8,7 @@ export class AppIoAdapter extends IoAdapter {
 
   constructor(
     app: INestApplicationContext,
-    private readonly allowedOrigins: string[],
-    private readonly isProd: boolean,
+    private readonly originAllowed: (origin: string | undefined) => boolean,
   ) {
     super(app);
   }
@@ -26,13 +25,7 @@ export class AppIoAdapter extends IoAdapter {
       pingTimeout: 20_000,
       cors: {
         origin: (origin, callback) => {
-          if (!origin) return callback(null, true);
-          if (
-            this.allowedOrigins.includes(origin) ||
-            (!this.isProd && this.allowedOrigins.length === 0)
-          ) {
-            return callback(null, true);
-          }
+          if (this.originAllowed(origin)) return callback(null, true);
           this.corsLogger.warn(`Bloklangan origin: ${origin}`);
           callback(null, false);
         },

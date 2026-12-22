@@ -11,6 +11,7 @@ import { extname } from 'path';
 import { AppModule } from './app.module';
 import { UPLOAD_ROOT } from './files/files.service';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
+import { originChecker } from './common/cors';
 import { AppIoAdapter } from './realtime/io.adapter';
 import { setupSwagger } from './swagger';
 
@@ -114,19 +115,17 @@ async function bootstrap() {
     .split(',')
     .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean);
+  const allowLocalhost = config.get<string>('CORS_ALLOW_LOCALHOST') === 'true';
+  const originAllowed = originChecker(allowedOrigins, isProd, allowLocalhost);
   logger.log(
-    `Ruxsat etilgan originlar: ${allowedOrigins.length ? allowedOrigins.join(', ') : isProd ? '-' : 'hammasi (dev)'}`,
+    `Ruxsat etilgan originlar: ${allowedOrigins.length ? allowedOrigins.join(', ') : isProd ? '-' : 'hammasi (dev)'}${allowLocalhost ? ' + localhost' : ''}`,
   );
-  app.useWebSocketAdapter(new AppIoAdapter(app, allowedOrigins, isProd));
+  app.useWebSocketAdapter(new AppIoAdapter(app, originAllowed));
   const corsLogger = new Logger('CORS');
   app.enableCors({
     origin: (origin, callback) => {
-      if (!origin) return callback(null, true); // brauzerdan tashqari mijozlar (Origin yubormaydi)
-      if (
-        allowedOrigins.includes(origin) ||
-        (!isProd && allowedOrigins.length === 0)
-      )
-        return callback(null, true);
+      // Origin yo'q — brauzerdan tashqari mijozlar (mobil ilova, server)
+      if (originAllowed(origin)) return callback(null, true);
       corsLogger.warn(`Bloklangan origin: ${origin}`);
       callback(null, false);
     },
