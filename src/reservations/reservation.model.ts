@@ -7,6 +7,7 @@ import {
   Table,
 } from 'sequelize-typescript';
 import { Customer } from '../customer/models/customer.model';
+import { HallItem } from '../halls/hall.model';
 
 export const ReservationStatus = {
   /** Kutilmoqda: operator hali tasdiqlamagan. */
@@ -59,6 +60,13 @@ export class Reservation extends Model<Reservation, Record<string, unknown>> {
     defaultValue: 'pending',
   })
   status: string;
+
+  /** Zal rejasidagi stol (indeksi va eski bazadagi ustuni: db-migrations). Stol yoki zal o'chirilsa null bo'ladi, table_label matni qoladi. */
+  @ForeignKey(() => HallItem)
+  @Column({ type: DataType.INTEGER, allowNull: true })
+  table_id: number | null;
+  @BelongsTo(() => HallItem, { onDelete: 'SET NULL' })
+  table: HallItem | null;
 
   /** Operator belgilaydigan stol (masalan "5-stol, deraza yonida"). */
   @Column({ type: DataType.STRING(100), allowNull: true })

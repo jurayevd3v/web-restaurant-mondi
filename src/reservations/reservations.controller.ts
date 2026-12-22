@@ -39,9 +39,10 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { Op, WhereOptions } from 'sequelize';
+import { Op, Transaction, WhereOptions } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { paginated, toPage } from '../common/pagination';
@@ -53,6 +54,8 @@ import {
 } from '../customer/customer-auth.guard';
 import { OtpService } from '../customer/otp.service';
 import { Auth } from '../decorators/auth.decorator';
+import { Hall, HallItem } from '../halls/hall.model';
+import { ACTIVE_BOOKING, HallsService } from '../halls/halls.service';
 import { OrderItemDto } from '../orders/dto/order.dto';
 import { OrderType, PaymentMethod } from '../orders/order.constants';
 import { OrdersService } from '../orders/orders.service';
@@ -108,6 +111,15 @@ class CreateReservationDto {
   @Type(() => OrderItemDto)
   items?: OrderItemDto[];
 
+  @ApiPropertyOptional({
+    example: 14,
+    description: 'Zal rejasidagi stol (GET /halls)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  table_id?: number;
+
   /** Botlarga qarshi yashirin maydon. */
   @IsOptional()
   @IsEmpty({ message: "So'rov rad etildi" })
@@ -131,6 +143,16 @@ class UpdateReservationDto {
   @IsString()
   @MaxLength(255)
   staff_note?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Stolga o‘tkazish (istalgan zal); null — stoldan olish',
+  })
+  @IsOptional()
+  @ValidateIf((o) => o.table_id !== null)
+  @IsInt()
+  @Min(1)
+  table_id?: number | null;
 }
 
 @Injectable()
@@ -143,7 +165,54 @@ export class ReservationsService {
     private readonly telegram: TelegramService,
     private readonly realtime: RealtimeService,
     private readonly config: ConfigService,
+    private readonly halls: HallsService,
   ) {}
+
+  private readonly include = [
+    {
+      model: HallItem,
+      attributes: ['id', 'label', 'seats', 'hall_id'],
+      include: [{ model: Hall, attributes: ['id', 'name'] }],
+    },
+  ];
+
+  /** Javobdagi bron: `table` — stol va zal nomi (stolsiz bo'lsa null). */
+  view(r: Reservation, forCustomer = false) {
+    const { table, staff_note, ...rest } = r.toJSON() as unknown as Record<
+      string,
+      unknown
+    > & {
+      table?: {
+        id: number;
+        label: string;
+        seats: number;
+        hall_id: number;
+        hall?: { name: string };
+      } | null;
+    };
+    return {
+      ...rest,
+      ...(forCustomer ? {} : { staff_note }),
+      table:
+        r.table_id && table
+          ? {
+              id: table.id,
+              label: table.label,
+              seats: table.seats,
+              hall_id: table.hall_id,
+              hall_name: table.hall?.name ?? null,
+            }
+          : null,
+    };
+  }
+
+  private async fresh(id: number) {
+    return this.view(await this.repo.findByPk(id, { include: this.include }));
+  }
+
+  private tableLabel(hall: Hall, table: HallItem) {
+    return `${hall.name} · ${table.label}`.slice(0, 100);
+  }
 
   async create(customer: AuthCustomer, dto: CreateReservationDto) {
     const at = new Date(dto.reserved_at);
@@ -193,6 +262,17 @@ export class ReservationsService {
     }
 
     const reservation = await this.sequelize.transaction(async (t) => {
+      // Stol — oldindan buyurtmadan OLDIN, qulf ostida: ikki mehmon bitta stolni ololmaydi
+      let tableLabel: string | null = null;
+      if (dto.table_id !== undefined) {
+        const { table, hall } = await this.halls.lockTable(dto.table_id, t);
+        if (!hall.is_public || !table.is_bookable)
+          throw new BadRequestException('Bu stolni band qilib bo‘lmaydi');
+        if (table.seats < dto.guests)
+          throw new BadRequestException(`Bu stol ${table.seats} kishilik`);
+        await this.halls.assertFree(table.id, at, t);
+        tableLabel = this.tableLabel(hall, table);
+      }
       const r = await this.repo.create(
         {
           customer_id: customer.id,
@@ -201,6 +281,8 @@ export class ReservationsService {
           reserved_at: at,
           guests: dto.guests,
           comment: dto.comment?.trim() || null,
+          table_id: dto.table_id ?? null,
+          table_label: tableLabel,
         },
         { transaction: t },
       );
@@ -234,6 +316,7 @@ export class ReservationsService {
           `🍽 Yangi bron №${reservation.id}`,
           `🕒 ${at.toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })} · ${reservation.guests} kishi`,
           `👤 ${reservation.customer_name}, ${reservation.customer_phone}`,
+          reservation.table_label ? `🪑 ${reservation.table_label}` : null,
           reservation.comment ? `💬 ${reservation.comment}` : null,
           reservation.order_id
             ? `🧾 Oldindan buyurtma №${reservation.order_id}`
@@ -243,21 +326,26 @@ export class ReservationsService {
           .join('\n'),
       );
     }
-    return reservation;
+    return this.view(
+      await this.repo.findByPk(reservation.id, { include: this.include }),
+      true,
+    );
   }
 
-  mine(customer: AuthCustomer) {
-    return this.repo.findAll({
+  async mine(customer: AuthCustomer) {
+    const rows = await this.repo.findAll({
       where: { customer_id: customer.id },
-      attributes: { exclude: ['staff_note'] },
+      include: this.include,
       order: [['reserved_at', 'DESC']],
       limit: 30,
     });
+    return rows.map((r) => this.view(r, true));
   }
 
   async cancelMine(id: number, customer: AuthCustomer) {
     const r = await this.repo.findOne({
       where: { id, customer_id: customer.id },
+      include: this.include,
     });
     if (!r) throw new NotFoundException('Bron topilmadi');
     if (
@@ -269,7 +357,10 @@ export class ReservationsService {
     }
     await r.update({ status: ReservationStatus.CANCELLED });
     this.realtime.reservation('reservation:updated', r);
-    return { message: 'Reservation cancelled' };
+    return {
+      message: 'Reservation cancelled',
+      reservation: this.view(r, true),
+    };
   }
 
   async list(query: {
@@ -292,29 +383,70 @@ export class ReservationsService {
     if (from || to) where['reserved_at'] = range;
     const { rows, count } = await this.repo.findAndCountAll({
       where,
+      include: this.include,
       order: [['reserved_at', 'ASC']],
       offset: (page - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
     });
     return {
-      ...paginated('Reservations retrieved successfully', rows, page, count),
+      ...paginated(
+        'Reservations retrieved successfully',
+        rows.map((r) => this.view(r)),
+        page,
+        count,
+      ),
       page_size: PAGE_SIZE,
     };
   }
 
-  async update(id: number, dto: UpdateReservationDto) {
-    const r = await this.repo.findByPk(id);
-    if (!r) throw new NotFoundException('Bron topilmadi');
-    const before = r.status;
-    await r.update({
-      ...(dto.status !== undefined ? { status: dto.status } : {}),
-      ...(dto.table_label !== undefined
-        ? { table_label: dto.table_label }
-        : {}),
-      ...(dto.staff_note !== undefined ? { staff_note: dto.staff_note } : {}),
+  /** Bronni o'zgartirish: stolga o'tkazishda qulf va bandlik tekshiruvi bilan. */
+  private async applyUpdate(
+    id: number,
+    dto: UpdateReservationDto,
+    t: Transaction,
+  ) {
+    const r = await this.repo.findByPk(id, {
+      lock: t.LOCK.UPDATE,
+      transaction: t,
     });
+    if (!r) throw new NotFoundException('Bron topilmadi');
+    const changes: Partial<Reservation> = {};
+    if (dto.status !== undefined) changes.status = dto.status;
+    if (dto.staff_note !== undefined) changes.staff_note = dto.staff_note;
+    if (dto.table_label !== undefined) changes.table_label = dto.table_label;
+    if (dto.table_id === null) changes.table_id = null;
+
+    const status = changes.status ?? r.status;
+    const tableId = dto.table_id === undefined ? r.table_id : dto.table_id;
+    const reactivated =
+      !ACTIVE_BOOKING.includes(r.status) && ACTIVE_BOOKING.includes(status);
+    if (typeof dto.table_id === 'number') {
+      // Operator istalgan stolga o'tkazadi (yashirin zal, kam joy ham mumkin)
+      const { table, hall } = await this.halls.lockTable(dto.table_id, t);
+      changes.table_id = table.id;
+      changes.table_label = this.tableLabel(hall, table);
+    } else if (tableId && reactivated) {
+      await this.halls.lockTable(tableId, t);
+    }
+    if (
+      tableId &&
+      ACTIVE_BOOKING.includes(status) &&
+      (typeof dto.table_id === 'number' || reactivated)
+    ) {
+      await this.halls.assertFree(tableId, r.reserved_at, t, r.id);
+    }
+    await r.update(changes, { transaction: t });
+    return r;
+  }
+
+  async update(id: number, dto: UpdateReservationDto) {
+    const before = await this.repo.findByPk(id);
+    if (!before) throw new NotFoundException('Bron topilmadi');
+    const r = await this.sequelize.transaction((t) =>
+      this.applyUpdate(id, dto, t),
+    );
     this.realtime.reservation('reservation:updated', r);
-    if (dto.status && dto.status !== before) {
+    if (dto.status && dto.status !== before.status) {
       const label = {
         confirmed: 'tasdiqlandi ✅',
         cancelled: 'bekor qilindi',
@@ -326,7 +458,10 @@ export class ReservationsService {
         );
       }
     }
-    return { message: 'Reservation updated', reservation: r };
+    return {
+      message: 'Reservation updated',
+      reservation: await this.fresh(id),
+    };
   }
 }
 

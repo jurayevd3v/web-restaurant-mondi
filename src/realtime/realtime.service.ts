@@ -52,6 +52,11 @@ export class RealtimeService {
     });
   }
 
+  /** Zal rejasi o'zgardi — ochiq paneldagi ikkinchi admin rejani yangilaydi. */
+  hall(hallId: number) {
+    this.gateway.emit(ROOM_ORDERS, 'hall:updated', { hall_id: hallId });
+  }
+
   reservation(
     event: 'reservation:new' | 'reservation:updated',
     r: ReservationLike,

@@ -15,6 +15,10 @@ const STATEMENTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "admin_phone_uidx" ON "admin" ("phone")`,
   // Stop-list: vaqtincha tugagan taomni menyudan o'chirmasdan buyurtmaga yopish
   `ALTER TABLE "menu" ADD COLUMN IF NOT EXISTS "is_available" BOOLEAN NOT NULL DEFAULT true`,
+  // Bron — zal rejasidagi stol (hall_items jadvalini synchronize oldinroq yaratadi)
+  `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "table_id" INTEGER REFERENCES "hall_items" ("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+  `CREATE INDEX IF NOT EXISTS "reservations_table_id_reserved_at" ON "reservations" ("table_id", "reserved_at")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "halls_name_lower_uidx" ON "halls" (lower("name"))`,
   // Kuryer roli bekor qilingan (yetkazish Tez Yetkazda): eski akkauntlar o'chirilmaydi, faqat yopiladi
   `UPDATE "admin" SET "is_active" = false, "token_version" = "token_version" + 1 WHERE "role" = 'COURIER' AND "is_active"`,
   `CREATE INDEX IF NOT EXISTS "menu_category_id_idx" ON "menu" ("category_id")`,

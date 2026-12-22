@@ -25,6 +25,8 @@ import { ReservationsModule } from './reservations/reservations.module';
 import { TelegramModule } from './telegram/telegram.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { Menu } from './menu/models/menu.model';
+import { HallsModule } from './halls/halls.module';
+import { ThemeModule } from './theme/theme.module';
 
 @Module({
   imports: [
@@ -102,6 +104,8 @@ import { Menu } from './menu/models/menu.model';
     ReservationsModule,
     PaymentsModule,
     PartnersModule,
+    HallsModule,
+    ThemeModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })
