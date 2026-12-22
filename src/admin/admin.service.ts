@@ -22,7 +22,12 @@ import { Category } from '../category/models/category.model';
 import { sortWithZeroAtEnd } from '../common/pagination';
 import { AccessPayload } from '../guards/jwt-auth.guard';
 import { AdminCreateDto } from './dto/admin-create.dto';
-import { AdminLoginDto } from './dto/admin-login.dto';
+import {
+  AdminLoginDto,
+  AdminLoginResendDto,
+  AdminLoginVerifyDto,
+} from './dto/admin-login.dto';
+import { AdminTwoFactorService } from './admin-2fa.service';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
 import { canManageRole, SUPER_ADMIN } from './admin-roles';
@@ -54,6 +59,7 @@ export class AdminService implements OnModuleInit {
     @InjectModel(Category) private readonly categoryRepo: typeof Category,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly twoFactor: AdminTwoFactorService,
   ) {}
 
   /**
@@ -172,6 +178,28 @@ export class AdminService implements OnModuleInit {
       );
     }
 
+    if (this.twoFactor.required(admin)) {
+      // Super admin: parol to'g'ri, lekin token faqat Telegram koddan keyin
+      if (admin.failed_attempts || admin.locked_until) {
+        await admin.update({ failed_attempts: 0, locked_until: null });
+      }
+      return this.twoFactor.start(admin, req.ip ?? '');
+    }
+
+    return this.completeLogin(admin, req, res);
+  }
+
+  /** Super admin: Telegramdan kelgan kodni tekshirib, tokenlarni beradi. */
+  async verifyLoginCode(dto: AdminLoginVerifyDto, req: Request, res: Response) {
+    const admin = await this.twoFactor.verify(dto.login_token, dto.code);
+    return this.completeLogin(admin, req, res);
+  }
+
+  resendLoginCode(dto: AdminLoginResendDto) {
+    return this.twoFactor.resend(dto.login_token);
+  }
+
+  private async completeLogin(admin: Admin, req: Request, res: Response) {
     const tokens = await this.issueTokens(admin);
     await admin.update({
       hashed_refresh_token: sha256(tokens.jti),

@@ -19,7 +19,11 @@ import { Auth } from '../decorators/auth.decorator';
 import { AuthUser, CurrentUser } from '../decorators/current-user.decorator';
 import { AdminService } from './admin.service';
 import { AdminCreateDto } from './dto/admin-create.dto';
-import { AdminLoginDto } from './dto/admin-login.dto';
+import {
+  AdminLoginDto,
+  AdminLoginResendDto,
+  AdminLoginVerifyDto,
+} from './dto/admin-login.dto';
 import { ADminUpdateDto } from './dto/admin-update.dto';
 import { Admin } from './models/admin.model';
 import { STAFF_ROLES } from './admin-roles';
@@ -61,6 +65,36 @@ export class AdminController {
     @Res({ passthrough: true }) res: Response,
   ) {
     return this.service.login(loginDto, req, res);
+  }
+
+  @ApiOperation({
+    summary: 'Super admin: Telegram kodini tekshirish',
+    description:
+      '`POST /admin/login` super admin uchun `two_factor: true` va `login_token` qaytaradi. Telegramga kelgan kod shu yerga yuboriladi; javob oddiy login javobi bilan bir xil. Bitta kirishga 5 ta urinish.',
+  })
+  @HttpCode(HttpStatus.OK)
+  @Throttle({
+    short: { limit: 3, ttl: 1000 },
+    long: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 },
+  })
+  @Post('login/verify')
+  async loginVerify(
+    @Body() dto: AdminLoginVerifyDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.service.verifyLoginCode(dto, req, res);
+  }
+
+  @ApiOperation({
+    summary: 'Super admin: Telegram kodini qayta yuborish',
+    description: 'Daqiqada 1 marta.',
+  })
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ long: { limit: 5, ttl: 60_000 } })
+  @Post('login/resend')
+  async loginResend(@Body() dto: AdminLoginResendDto) {
+    return this.service.resendLoginCode(dto);
   }
 
   @ApiOperation({ summary: 'Chiqish (barcha rollar)' })

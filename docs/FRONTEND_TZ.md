@@ -6,6 +6,10 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-22: super admin kirishi Telegram kod bilan
+
+- [ ] Login sahifasida ikkinchi qadam — «Telegram kodi» oynasi (B1). Faqat `SUPER_ADMIN` uchun chiqadi, qolgan rollar avvalgidek parol bilan kiradi.
+
 ## 2026-12-21 dagi o'zgarishlar (avval shuni qiling)
 
 Yetkazib berishni endi to'liq **Tez Yetkaz** bajaradi. Kafe faqat taom borligini tasdiqlaydi.
@@ -344,6 +348,49 @@ Yangi sahifa: `/{til}/profile` (kirgan mijoz uchun). Bo'limlar: «Ma'lumotlarim�
 ```
 
 Login endi **telefon raqam**. Javobdan `tokens.access_token` ni saqlang va `admin.role` bo'yicha menyuni ko'rsating.
+
+### Super admin: Telegram kodi (ikkinchi qadam)
+
+`SUPER_ADMIN` paroli to'g'ri bo'lsa ham `POST /admin/login` token **bermaydi**. Javobda `two_factor: true` keladi:
+
+```json
+{
+  "message": "Telegram code required",
+  "two_factor": true,
+  "status": "code_sent",
+  "login_token": "Qm9i…(43 belgi)",
+  "phone": "+99891*****24",
+  "expires_in": 300,
+  "resend_in": 60,
+  "bot_url": "https://t.me/<bot>?start=verify"
+}
+```
+
+Javobda `two_factor: true` bo'lsa, kod oynasini oching (`login_token` ni faqat xotirada saqlang, localStorage'ga yozmang):
+
+| `status` | Nima ko'rsatiladi |
+|---|---|
+| `code_sent` | «Kod Telegramga yuborildi ({phone})» + 5 xonali kod maydoni + «Qayta yuborish» tugmasi (`resend_in` soniyadan keyin faol) |
+| `telegram_required` | Raqam hali botga ulanmagan: «Telegram botni oching va raqamingizni yuboring» + `bot_url` tugmasi. Kod botga o'zi keladi, kod maydonini ham ko'rsating |
+
+Kodni yuborish — `POST /admin/login/verify`:
+
+```json
+{ "login_token": "…", "code": "12345" }
+```
+
+Javob oddiy login javobi bilan bir xil (`admin`, `tokens`, `background`, `category`, refresh cookie).
+
+Qayta yuborish — `POST /admin/login/resend` `{ "login_token": "…" }` → yuqoridagi kabi javob (daqiqada 1 marta, aks holda 429 va `retry_after`).
+
+Xatolar (`message` ni ko'rsating):
+
+- 400 «Kod noto'g'ri. Yana N ta urinish qoldi.» — maydonni tozalang.
+- 400 «Urinishlar tugadi…» yoki «Kirish muddati tugagan…» — parol qadamiga qaytaring.
+- 400 «Kod hali yuborilmagan…» — botni ochishni eslating.
+- 503 — Telegram bot ishlamayapti.
+
+Kod 5 daqiqa, bitta kirish urinishi ko'pi bilan 15 daqiqa amal qiladi; 5 ta noto'g'ri kod — qaytadan parol bilan kirish kerak. Token yangilash (`/admin/refresh`) kod so'ramaydi.
 
 | Rol | Ko'radigan bo'limlar |
 |---|---|

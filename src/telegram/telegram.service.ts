@@ -17,6 +17,8 @@ export interface TelegramContact {
 
 /** Kontakt ulashilganda chaqiriladi; qaytgan matn foydalanuvchiga yuboriladi. */
 type ContactHandler = (contact: TelegramContact) => Promise<string>;
+/** Raqam ulangandan (va javob yuborilgandan) keyin chaqiriladi. */
+type LinkedListener = (contact: TelegramContact) => Promise<void>;
 
 const DEFAULT_API = 'https://api.telegram.org';
 const SHARE_BUTTON = '📱 Raqamni yuborish';
@@ -42,6 +44,7 @@ export class TelegramService
   private offset = 0;
   private abort?: AbortController;
   private contactHandler?: ContactHandler;
+  private readonly linkedListeners: LinkedListener[] = [];
 
   constructor(private readonly config: ConfigService) {
     this.token = (this.config.get<string>('TELEGRAM_BOT_TOKEN') ?? '').trim();
@@ -61,6 +64,11 @@ export class TelegramService
 
   onContact(handler: ContactHandler) {
     this.contactHandler = handler;
+  }
+
+  /** Raqam botga ulangach qo'shimcha ish (masalan, kutayotgan admin kodini yuborish). */
+  onContactLinked(listener: LinkedListener) {
+    this.linkedListeners.push(listener);
   }
 
   async onApplicationBootstrap() {
@@ -201,18 +209,24 @@ export class TelegramService
         );
         return;
       }
+      const contact: TelegramContact = {
+        phone,
+        chatId,
+        userId: String(msg.from.id),
+        username: msg.from.username ?? null,
+        firstName: msg.from.first_name ?? null,
+      };
       const reply = this.contactHandler
-        ? await this.contactHandler({
-            phone,
-            chatId,
-            userId: String(msg.from.id),
-            username: msg.from.username ?? null,
-            firstName: msg.from.first_name ?? null,
-          })
+        ? await this.contactHandler(contact)
         : 'Raqamingiz qabul qilindi.';
       await this.sendMessage(chatId, reply, {
         reply_markup: { remove_keyboard: true },
       });
+      for (const listener of this.linkedListeners) {
+        await listener(contact).catch((e: Error) =>
+          this.logger.error(`Kontakt tinglovchisi xatosi: ${e.message}`),
+        );
+      }
       return;
     }
 
