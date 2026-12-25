@@ -7,6 +7,16 @@ Ilova **internetsiz ishlaydi**. Xodim bir marta internetga ulab login qiladi, il
 - API manzili: `https://dev.mondicafe.uz/api`
 - Rasmlar: `https://dev.mondicafe.uz/{image}` (`/api` siz)
 
+## 2026-12-25 dagi o'zgarishlar
+
+Yangi manzil yo'q, login ham o'zgarmadi. Faqat javoblarga maydon qo'shildi:
+
+- [ ] **`GET /theme`** — yangi `background` (fon ranglari) va `toys` (o'yinchoqlar). Birinchi ekranda ko'rsating (5-bo'lim).
+- [ ] **`GET /category` va `GET /menu`** — yangi `is_archived`. Bu ro'yxatlarda u doim `false`: arxivdagi taom va kategoriya umuman kelmaydi. Ilovada tekshirish shart emas.
+- [ ] **Yangilashda yo'qolganlarini o'chiring.** Avval yuklangan, lekin yangi ro'yxatda yo'q taom, kategoriya va rasm planshetdan ham o'chsin. Bugun 18 ta taom va 3 ta kategoriya (PAKET, SUVLAR, KARTOSHKA FRI) arxivlandi, hozir 234 ta taom va 33 ta kategoriya keladi.
+- [ ] **Bo'sh kategoriya** kelsa (ichida taom yo'q), uni ko'rsatmang.
+- [ ] JSON modeli notanish maydon kelganda xato bermasin: keyin ham maydon qo'shilishi mumkin.
+
 ## 1. Kerakli API lar
 
 | So'rov | Vazifasi | Token |
@@ -113,7 +123,7 @@ Javob admin javobi bilan bir xil. Qo'shimcha:
 
 ```json
 [
-  { "id": 52, "name": "Завтраки", "image": "762db620-88ad-472f-9803-36f3dfcd0aac.jpg", "sort": 1, "createdAt": "...", "updatedAt": "..." }
+  { "id": 52, "name": "Завтраки", "image": "762db620-88ad-472f-9803-36f3dfcd0aac.jpg", "sort": 1, "is_archived": false, "createdAt": "...", "updatedAt": "..." }
 ]
 ```
 
@@ -134,6 +144,7 @@ Barcha taomlar bitta ro'yxatda, sahifasiz:
     "image": "386742b0-6369-452f-b2dd-9b59387758a9.jpg",
     "sort": 1,
     "is_available": true,
+    "is_archived": false,
     "category_id": 52,
     "category": { "id": 52, "name": "Завтраки" }
   }
@@ -147,6 +158,7 @@ Barcha taomlar bitta ro'yxatda, sahifasiz:
 | `type` | `true` — «Xit» belgisi |
 | `new` | `true` — «Yangi» belgisi |
 | `is_available` | `false` — hozircha yo'q: «Hozircha yo'q» deb ko'rsating |
+| `is_archived` | Doim `false`, ishlatish shart emas |
 | `description` | Bo'sh bo'lishi mumkin |
 | `discount` | Ishlatmang |
 
@@ -180,8 +192,21 @@ Backend **qaysi mavzu tanlanganini** beradi. Mavzu ranglari `DESIGN.md` 8-bo'lim
 | `effects` | `false` — qor, barg kabi effektlar o'chiq, ranglar qoladi |
 | `greeting_ru`, `greeting_uz` | Admin yozgan tabrik. `null` — mavzuning o'z tabrigi |
 | `events` | Admin belgilagan sanalar, birinchi va oxirgi kun ham kiradi |
-| `background` | Admin tanlagan fon: `from` — tepa, `to` — past rang. `null` — mavzu ranglari |
-| `toys` | Birinchi ekrandagi o'yinchoqlar, tartib bilan chiziladi. `x`, `y` — foizda (0–100), `size` — piksel, `color: null` — o'z rangi. Ilova bilmaydigan `kind` ni tashlab keting |
+| `background` | Admin tanlagan fon yoki `null` |
+| `toys` | O'yinchoqlar ro'yxati (24 tagacha) yoki `[]` |
+
+**Fon.** `from` — tepadagi, `to` — pastdagi rang (gradient). `null` bo'lsa mavzuning o'z ranglari. Och rang tanlansa matn o'qilishi uchun fonni biroz qoraytiring.
+
+**O'yinchoqlar.** Ro'yxatdagi tartibda chiziladi, keyingisi oldingisining ustida turadi.
+
+| Maydon | Ma'nosi |
+|---|---|
+| `kind` | `bauble`, `bell`, `lantern`, `star`, `snowflake`, `gift`, `tree`, `snowman`, `candy`, `heart`, `balloon`, `flower`, `moon`. Notanish tur kelsa, tashlab keting |
+| `x`, `y` | Birinchi ekran eni va bo'yiga nisbatan foiz, 0–100, **kasr son** bo'lishi mumkin (`86.5`) |
+| `size` | Katta ekrandagi o'lcham, piksel, 28–200 |
+| `color` | `#rrggbb` yoki `null` (o'yinchoqning o'z rangi) |
+
+Backend faqat ro'yxatni beradi, rasmini emas. O'yinchoqlarning SVG fayllarini va `x`, `y` o'yinchoqning markazimi yoki burchagimi ekanini **frontendchidan oling**, shunda planshet va saytda bir xil chiqadi.
 
 **Mavzuni tanlash** (ilova ichida, internetsiz, har kuni qayta hisoblanadi):
 
@@ -207,11 +232,11 @@ mode = auto    → 1) events ichida bugun tushgan birinchi yozuv
 
 Ilova bilmaydigan kalit kelsa: `events` da tashlab keting, `manual` da `default` ni qo'ying.
 
-Admin panelda dizaynni o'zgartirsa, planshet uni **keyingi yangilashda** oladi.
+Admin panelda dizaynni o'zgartirsa, planshet uni **keyingi yangilashda** oladi. Saqlangandan keyin javob 1 daqiqagacha keshda turishi mumkin.
 
 ## 6. Yuklab olish va yangilash
 
-- Hozir jami **288 ta rasm, taxminan 33 MB**. Bir vaqtda 4–6 tadan yuklang, uzilsa qayta urining.
+- Hozir jami **267 ta rasm, taxminan 32 MB**. Bir vaqtda 4–6 tadan yuklang, uzilsa qayta urining.
 - Rasm almashsa, uning fayl nomi ham o'zgaradi. Yangilashda faqat planshetda **yo'q** fayllarni yuklang, ro'yxatda qolmaganlarini o'chiring.
 - Yangi ma'lumotni avval alohida joyga yuklang, **hammasi tugagach** eskisi o'rniga qo'ying. Internet yarmida uzilsa, eski menyu ishlayversin.
 - O'zgargan-o'zgarmaganini bilish: har bir `GET` javobida `ETag` bor. Uni saqlab, keyingi safar `If-None-Match` da yuboring. 304 kelsa, o'zgarish yo'q.
@@ -225,3 +250,5 @@ Admin panelda dizaynni o'zgartirsa, planshet uni **keyingi yangilashda** oladi.
 - [ ] Ilova qayta ochilganda login so'ralmaydi.
 - [ ] Panelda narx, rasm yoki mavzu o'zgartirilsa, «Yangilash» dan keyin planshetda ham o'zgaradi.
 - [ ] Yangilash paytida internet uzilsa, eski menyu buzilmaydi.
+- [ ] Panelda fon va o'yinchoq qo'yilsa, «Yangilash» dan keyin planshetda ham chiqadi; `background: null` va `toys: []` da oddiy mavzu ko'rinadi.
+- [ ] Arxivlangan taom va kategoriya «Yangilash» dan keyin planshetdan yo'qoladi.
