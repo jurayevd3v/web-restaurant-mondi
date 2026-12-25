@@ -42,6 +42,13 @@ export class MenuController {
     return this.service.getAll();
   }
 
+  @ApiOperation({ summary: 'Arxivdagi kategoriya va taomlar (panel)' })
+  @Auth()
+  @Get('archive')
+  archive() {
+    return this.service.archive();
+  }
+
   @ApiOperation({ summary: 'Paginate menu' })
   @Get(':category_id/page')
   paginate(
@@ -54,7 +61,7 @@ export class MenuController {
   @ApiOperation({ summary: 'Menu view by ID' })
   @Get(':id')
   async getOne(@Param('id', ParseIntPipe) id: number): Promise<Menu> {
-    return this.service.getOne(id);
+    return this.service.getPublic(id);
   }
 
   @ApiOperation({ summary: 'Menu delete by ID' })

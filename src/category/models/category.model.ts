@@ -5,6 +5,7 @@ interface CategoryAttr {
   name: string;
   image: string;
   sort: number;
+  is_archived: boolean;
 }
 
 @Table({ tableName: 'category' })
@@ -30,6 +31,14 @@ export class Category extends Model<Category, CategoryAttr> {
     type: DataType.INTEGER,
   })
   sort: number;
+
+  /** true — arxivda: sayt va ilovaga berilmaydi, buyurtma qilib bo'lmaydi. */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  })
+  is_archived: boolean;
 
   @HasMany(() => Menu, { onDelete: 'CASCADE' })
   menu: Menu[];

@@ -165,6 +165,10 @@ Backend **qaysi mavzu tanlanganini** beradi. Mavzu ranglari `DESIGN.md` 8-bo'lim
   "greeting_uz": null,
   "events": [
     { "id": 1, "theme": "ramadan", "date_from": "2027-02-08", "date_to": "2027-03-09", "greeting_ru": null, "greeting_uz": null }
+  ],
+  "background": { "from": "#b3202e", "to": "#5c0f1c" },
+  "toys": [
+    { "kind": "bauble", "x": 86.5, "y": 34, "size": 68, "color": null }
   ]
 }
 ```
@@ -176,6 +180,8 @@ Backend **qaysi mavzu tanlanganini** beradi. Mavzu ranglari `DESIGN.md` 8-bo'lim
 | `effects` | `false` — qor, barg kabi effektlar o'chiq, ranglar qoladi |
 | `greeting_ru`, `greeting_uz` | Admin yozgan tabrik. `null` — mavzuning o'z tabrigi |
 | `events` | Admin belgilagan sanalar, birinchi va oxirgi kun ham kiradi |
+| `background` | Admin tanlagan fon: `from` — tepa, `to` — past rang. `null` — mavzu ranglari |
+| `toys` | Birinchi ekrandagi o'yinchoqlar, tartib bilan chiziladi. `x`, `y` — foizda (0–100), `size` — piksel, `color: null` — o'z rangi. Ilova bilmaydigan `kind` ni tashlab keting |
 
 **Mavzuni tanlash** (ilova ichida, internetsiz, har kuni qayta hisoblanadi):
 

@@ -22,6 +22,11 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - [ ] `queued` va `attempts: 0`, `next_attempt_at` kelajakda bo'lsa — «Soat 18:15 da yuboriladi» (belgilangan vaqtli buyurtma).
 - [ ] Yetkazish narxini tahrirlash: Tez Yetkaz ulangach 400 qaytadi, xabarini ko'rsating.
 
+## 2026-12-25: o'z foni, o'yinchoqlar va menyu arxivi
+
+- [ ] `background` va `toys` endi serverda saqlanadi: `GET /theme`, `GET /staff/theme`, `PUT /staff/theme`. Format `BACKEND_TZ_THEME` 5-bo'limidagidek, saytda o'zgartirish kerak emas.
+- [ ] Panel: taom va kategoriyaga «Arxivlash» tugmasi va «Arxiv» ro'yxati (B7).
+
 ## 2026-12-22: super admin kirishi Telegram kod bilan
 
 - [ ] Login sahifasida ikkinchi qadam — «Telegram kodi» oynasi (B1). Faqat `SUPER_ADMIN` uchun chiqadi, qolgan rollar avvalgidek parol bilan kiradi.
@@ -602,6 +607,15 @@ Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
 ## B7. Menyu — stop-list
 
 Taom formasiga «Mavjud» belgisini qo'shing: `PUT /menu/{id}` da `is_available` (`true`/`false`). `false` bo'lsa taom saytda ko'rinadi, lekin buyurtma qilib bo'lmaydi.
+
+### Arxiv
+
+Arxivdagi taom yoki kategoriya saytda, ilovada va oddiy ro'yxatlarda (`GET /menu`, `GET /category`) umuman chiqmaydi, buyurtma ham qilib bo'lmaydi. Ma'lumoti va rasmi o'chmaydi.
+
+- Arxivlash: `PUT /menu/{id}` yoki `PUT /category/{id}` da `is_archived: true`. Qaytarish: `false`.
+- Kategoriya arxivlansa, ichidagi barcha taomlar ham yashirinadi.
+- Ro'yxat (panel tokeni bilan): `GET /menu/archive` → `{ "categories": [...], "menu": [...] }`. Kategoriyasi arxivda bo'lgan taomlar ham `menu` da keladi.
+- Yangi rasm qo'yilgan taomni qaytarish: bitta `PUT` da `image` va `is_archived: false`.
 
 ---
 

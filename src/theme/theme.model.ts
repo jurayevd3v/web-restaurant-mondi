@@ -1,5 +1,18 @@
 import { Column, DataType, Model, Table } from 'sequelize-typescript';
 
+export interface ThemeBackground {
+  from: string;
+  to: string;
+}
+
+export interface ThemeToy {
+  kind: string;
+  x: number;
+  y: number;
+  size: number;
+  color: string | null;
+}
+
 /** Sayt bezagi sozlamalari — bitta qator (id = 1). Mavzuni frontend tanlaydi. */
 @Table({ tableName: 'site_theme' })
 export class SiteTheme extends Model<SiteTheme, Record<string, unknown>> {
@@ -20,6 +33,14 @@ export class SiteTheme extends Model<SiteTheme, Record<string, unknown>> {
 
   @Column({ type: DataType.STRING(80), allowNull: true })
   greeting_uz: string | null;
+
+  /** Admin tanlagan fon ranglari. null — mavzuning o'z ranglari. */
+  @Column({ type: DataType.JSONB, allowNull: true })
+  background: ThemeBackground | null;
+
+  /** Birinchi ekrandagi o'yinchoqlar, chizilish tartibida. */
+  @Column({ type: DataType.JSONB, allowNull: false, defaultValue: [] })
+  toys: ThemeToy[];
 }
 
 /** Admin belgilagan sanalar (masalan Ramazon). Sanalar Toshkent kalendari bo'yicha, ikkalasi ham kiradi. */

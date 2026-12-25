@@ -31,20 +31,23 @@ export class CategoryService {
   }
 
   async getAll() {
-    const categories = await this.repo.findAll();
+    const categories = await this.repo.findAll({
+      where: { is_archived: false },
+    });
     return categories.sort(sortWithZeroAtEnd);
   }
 
   async paginate(category_id: number, page: number) {
     const [category, menus] = await Promise.all([
-      this.repo.findByPk(category_id),
+      this.repo.findOne({ where: { id: category_id, is_archived: false } }),
       this.repoMenu.findAndCountAll({
-        where: { category_id },
+        where: { category_id, is_archived: false },
         order: [['id', 'ASC']],
         offset: (page - 1) * PAGE_SIZE,
         limit: PAGE_SIZE,
       }),
     ]);
+    if (!category) throw new NotFoundException('Kategoriya topilmadi');
     return paginated(
       'Menus retrieved successfully',
       menus.rows,
@@ -57,7 +60,12 @@ export class CategoryService {
   }
 
   async getOne(id: number): Promise<Category> {
-    const category = await this.repo.findByPk(id, { include: { all: true } });
+    const category = await this.repo.findOne({
+      where: { id, is_archived: false },
+      include: [
+        { model: Menu, where: { is_archived: false }, required: false },
+      ],
+    });
     if (!category) throw new NotFoundException('Kategoriya topilmadi');
     category.menu?.sort(sortWithZeroAtEnd);
     return category;
@@ -97,6 +105,7 @@ export class CategoryService {
     const changes: Partial<Category> = {};
     if (dto.name !== undefined) changes.name = dto.name;
     if (dto.sort !== undefined) changes.sort = dto.sort;
+    if (dto.is_archived !== undefined) changes.is_archived = dto.is_archived;
     if (newImage) changes.image = newImage;
 
     let category: [number];

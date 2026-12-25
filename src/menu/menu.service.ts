@@ -19,6 +19,7 @@ const FIELDS = [
   'type',
   'new',
   'is_available',
+  'is_archived',
   'description',
   'sort',
   'category_id',
@@ -62,14 +63,22 @@ export class MenuService {
   }
 
   async getAll() {
-    const menus = await this.repo.findAll({ include: { all: true } });
+    const menus = await this.repo.findAll({
+      where: { is_archived: false },
+      include: { all: true },
+    });
     // `type` belgilangan taomlar birinchi
-    return menus.sort((a, b) => Number(!!b.type) - Number(!!a.type));
+    return menus
+      .filter((m) => !m.category?.is_archived)
+      .sort((a, b) => Number(!!b.type) - Number(!!a.type));
   }
 
   async paginate(category_id: number, page: number) {
     const { rows, count } = await this.repo.findAndCountAll({
-      where: { category_id },
+      where: { category_id, is_archived: false },
+      include: [
+        { model: Category, where: { is_archived: false }, attributes: [] },
+      ],
       order: [['id', 'ASC']],
       offset: (page - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
@@ -86,6 +95,33 @@ export class MenuService {
     const menu = await this.repo.findByPk(id);
     if (!menu) throw new NotFoundException('Taom topilmadi');
     return menu;
+  }
+
+  /** Sayt uchun: arxivdagi taom yo'q hisoblanadi. */
+  async getPublic(id: number): Promise<Menu> {
+    const menu = await this.getOne(id);
+    const archived =
+      menu.is_archived ||
+      (await this.categories.count({
+        where: { id: menu.category_id, is_archived: true },
+      })) > 0;
+    if (archived) throw new NotFoundException('Taom topilmadi');
+    return menu;
+  }
+
+  /** Panel uchun: arxivdagi kategoriyalar va taomlar. */
+  async archive() {
+    const [categories, menus] = await Promise.all([
+      this.categories.findAll({
+        where: { is_archived: true },
+        order: [['id', 'ASC']],
+      }),
+      this.repo.findAll({ include: [Category], order: [['id', 'ASC']] }),
+    ]);
+    return {
+      categories,
+      menu: menus.filter((m) => m.is_archived || m.category?.is_archived),
+    };
   }
 
   async delOne(id: number) {

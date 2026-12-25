@@ -19,6 +19,7 @@ interface MenuAttr {
   image: string;
   sort: number;
   is_available: boolean;
+  is_archived: boolean;
 }
 
 @Table({ tableName: 'menu' })
@@ -77,6 +78,14 @@ export class Menu extends Model<Menu, MenuAttr> {
     defaultValue: true,
   })
   is_available: boolean;
+
+  /** true — arxivda: sayt va ilovaga berilmaydi, buyurtma qilib bo'lmaydi. */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  })
+  is_archived: boolean;
 
   @ForeignKey(() => Category)
   @Column({

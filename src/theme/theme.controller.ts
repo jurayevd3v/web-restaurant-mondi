@@ -21,9 +21,15 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
+  IsNumber,
+  IsObject,
+  IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -33,6 +39,8 @@ import { Auth } from '../decorators/auth.decorator';
 import { SiteTheme, SiteThemeEvent } from './theme.model';
 
 const KEY = /^[a-z0-9_]{1,30}$/;
+const TOY = /^[a-z0-9_]{1,20}$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CACHE_MS = 60_000;
 /** Bo'sh qator — null; matn sifatida saqlanadi (HTML talqin qilinmaydi). */
@@ -72,6 +80,49 @@ class ThemeEventDto extends GreetingsDto {
   date_to: string;
 }
 
+class BackgroundDto {
+  @ApiProperty({ example: '#b3202e' })
+  @IsString()
+  @Matches(COLOR, { message: 'background.from: #rrggbb' })
+  from: string;
+
+  @ApiProperty({ example: '#5c0f1c' })
+  @IsString()
+  @Matches(COLOR, { message: 'background.to: #rrggbb' })
+  to: string;
+}
+
+class ToyDto {
+  @ApiProperty({ example: 'bauble' })
+  @IsString()
+  @Matches(TOY, { message: 'toys.kind: faqat a-z, 0-9, _ (1–20 belgi)' })
+  kind: string;
+
+  @ApiProperty({ example: 86.5, minimum: 0, maximum: 100 })
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  x: number;
+
+  @ApiProperty({ example: 34, minimum: 0, maximum: 100 })
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  y: number;
+
+  @ApiProperty({ example: 68, minimum: 28, maximum: 200 })
+  @IsInt()
+  @Min(28)
+  @Max(200)
+  size: number;
+
+  @ApiPropertyOptional({ example: '#1f9d6b', nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(COLOR, { message: 'toys.color: #rrggbb yoki null' })
+  color?: string | null;
+}
+
 class SaveThemeDto extends GreetingsDto {
   @ApiProperty({ enum: ['auto', 'manual', 'off'] })
   @IsIn(['auto', 'manual', 'off'])
@@ -93,6 +144,22 @@ class SaveThemeDto extends GreetingsDto {
   @ValidateNested({ each: true })
   @Type(() => ThemeEventDto)
   events: ThemeEventDto[];
+
+  @ApiPropertyOptional({ type: BackgroundDto, nullable: true })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => BackgroundDto)
+  background?: BackgroundDto | null;
+
+  @ApiPropertyOptional({ type: [ToyDto], maxItems: 24 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(24)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => ToyDto)
+  toys?: ToyDto[];
 }
 
 /** Haqiqiy kalendar sanasimi (2027-02-30 emas). */
@@ -137,6 +204,8 @@ export class ThemeService {
         greeting_ru: e.greeting_ru,
         greeting_uz: e.greeting_uz,
       })),
+      background: row?.background ?? null,
+      toys: row?.toys ?? [],
     };
   }
 
@@ -171,6 +240,16 @@ export class ThemeService {
           effects: dto.effects,
           greeting_ru: dto.greeting_ru ?? null,
           greeting_uz: dto.greeting_uz ?? null,
+          background: dto.background
+            ? { from: dto.background.from, to: dto.background.to }
+            : null,
+          toys: (dto.toys ?? []).map((t) => ({
+            kind: t.kind,
+            x: t.x,
+            y: t.y,
+            size: t.size,
+            color: t.color ?? null,
+          })),
         },
         { transaction: t },
       );

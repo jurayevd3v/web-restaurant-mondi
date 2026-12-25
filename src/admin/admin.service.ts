@@ -19,6 +19,7 @@ import { CookieOptions, Request, Response } from 'express';
 import { Op } from 'sequelize';
 import { Background } from '../background/models/background.model';
 import { Category } from '../category/models/category.model';
+import { Menu } from '../menu/models/menu.model';
 import { sortWithZeroAtEnd } from '../common/pagination';
 import { AccessPayload } from '../guards/jwt-auth.guard';
 import { AdminCreateDto } from './dto/admin-create.dto';
@@ -211,7 +212,12 @@ export class AdminService implements OnModuleInit {
 
     const [background, categories] = await Promise.all([
       this.backgroundRepo.findAll(),
-      this.categoryRepo.findAll({ include: { all: true } }),
+      this.categoryRepo.findAll({
+        where: { is_archived: false },
+        include: [
+          { model: Menu, where: { is_archived: false }, required: false },
+        ],
+      }),
     ]);
     categories.sort(sortWithZeroAtEnd);
     for (const category of categories) category.menu?.sort(sortWithZeroAtEnd);

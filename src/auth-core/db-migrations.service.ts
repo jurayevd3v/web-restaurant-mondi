@@ -15,6 +15,12 @@ const STATEMENTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "admin_phone_uidx" ON "admin" ("phone")`,
   // Stop-list: vaqtincha tugagan taomni menyudan o'chirmasdan buyurtmaga yopish
   `ALTER TABLE "menu" ADD COLUMN IF NOT EXISTS "is_available" BOOLEAN NOT NULL DEFAULT true`,
+  // Arxiv: sayt, ilova va buyurtmada ko'rinmaydi, lekin o'chmaydi
+  `ALTER TABLE "menu" ADD COLUMN IF NOT EXISTS "is_archived" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "category" ADD COLUMN IF NOT EXISTS "is_archived" BOOLEAN NOT NULL DEFAULT false`,
+  // Sayt bezagi: o'z foni va o'yinchoqlar
+  `ALTER TABLE "site_theme" ADD COLUMN IF NOT EXISTS "background" JSONB`,
+  `ALTER TABLE "site_theme" ADD COLUMN IF NOT EXISTS "toys" JSONB NOT NULL DEFAULT '[]'::jsonb`,
   // Bron — zal rejasidagi stol (hall_items jadvalini synchronize oldinroq yaratadi)
   `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "table_id" INTEGER REFERENCES "hall_items" ("id") ON DELETE SET NULL ON UPDATE CASCADE`,
   `CREATE INDEX IF NOT EXISTS "reservations_table_id_reserved_at" ON "reservations" ("table_id", "reserved_at")`,
