@@ -13,7 +13,9 @@ export const ReservationStatus = {
   /** Kutilmoqda: operator hali tasdiqlamagan. */
   PENDING: 'pending',
   CONFIRMED: 'confirmed',
-  /** Mehmon keldi. */
+  /** Mehmon stolda o'tiribdi: operator bo'shatmaguncha stol band. */
+  SEATED: 'seated',
+  /** Mehmon ketdi, stol bo'shadi. */
   COMPLETED: 'completed',
   CANCELLED: 'cancelled',
   /** Mehmon kelmadi. */

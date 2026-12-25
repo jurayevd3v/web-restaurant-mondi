@@ -23,6 +23,12 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - [ ] Hisobot: taom tushumi, yetkazish puli, to'lov turlari va Tez Yetkaz bilan hisob alohida (B3, «Hisobot»).
 - [ ] Yetkazish narxini tahrirlash: Tez Yetkaz ulangach 400 qaytadi, xabarini ko'rsating.
 
+## 2026-12-25: operator stolni o'zi band qiladi
+
+- [ ] Panel: zal rejasida stol bosilganda «Mehmon o'tirdi», «Bron qilish», «Bo'shatish» (B4).
+- [ ] **Yangi holat `seated`** («Mehmon o'tiribdi»). Mehmon kelganda endi `completed` emas, `seated` yuboring. `completed` — mehmon ketdi, stol bo'shadi.
+- [ ] Sayt: «Mening bronlarim» da `seated` — «Siz kafedasiz», bekor qilish tugmasi yo'q.
+
 ## 2026-12-25: o'z foni, o'yinchoqlar va menyu arxivi
 
 - [ ] `background` va `toys` endi serverda saqlanadi: `GET /theme`, `GET /staff/theme`, `PUT /staff/theme`. Format `BACKEND_TZ_THEME` 5-bo'limidagidek, saytda o'zgartirish kerak emas.
@@ -378,7 +384,7 @@ Har bir buyurtmada «Qayta buyurtma» tugmasi bo'lsin: o'sha taomlarni savatga q
 
 Javob: `{ "message": "Reservation created", "reservation": { "id", "status": "pending", "reserved_at", "guests", "comment", "table_label", "order_id", ... } }`.
 
-Bron holatlari: `pending` (kutilmoqda) → `confirmed` (tasdiqlandi) → `completed` (mehmon keldi); `cancelled`, `no_show`.
+Bron holatlari: `pending` (kutilmoqda) → `confirmed` (tasdiqlandi) → `seated` (mehmon o'tiribdi) → `completed` (mehmon ketdi); `cancelled`, `no_show`.
 
 - `GET /reservations/my` — mening bronlarim.
 - `POST /reservations/my/{id}/cancel` — bekor qilish.
@@ -599,7 +605,41 @@ Tez Yetkaz bloki ostiga yozing: «Komissiya hisobga olinmagan».
 ## B4. Bronlar (OPERATOR, ADMIN, SUPER_ADMIN)
 
 - `GET /reservations?status=pending,confirmed&from=...&to=...&page=1`
-- `PATCH /reservations/{id}` — `{ "status"?: "confirmed", "table_label"?: "5-stol", "staff_note"?: "..." }`
+- `PATCH /reservations/{id}` — `{ "status"?: "confirmed", "table_id"?: 14, "table_label"?: "5-stol", "staff_note"?: "...", "force"?: true }`
+- `POST /reservations/staff` — operator stolni o'zi band qiladi
+
+### Stolni qo'lda band qilish
+
+Zal rejasida (`GET /staff/halls`) stol bosilganda oyna oching.
+
+**«Mehmon o'tirdi»** (kafega kelib o'tirgan mehmon) — bitta bosishda, forma shart emas:
+
+```json
+{ "table_id": 14 }
+```
+
+Stol darhol band (`seated`) bo'ladi va operator bo'shatmaguncha saytda yaqin 2 soatga bron qilib bo'lmaydi. Kechki, masalan 4 soatdan keyingi vaqt ochiq qoladi.
+
+**«Bron qilish»** (telefon orqali) — `reserved_at` bilan, bron darhol `confirmed`:
+
+```json
+{ "table_id": 14, "reserved_at": "2026-12-26T19:00:00+05:00", "guests": 4, "full_name": "Ali", "phone": "+998901234567", "staff_note": "Deraza yonida" }
+```
+
+Faqat `table_id` majburiy. `guests` yuborilmasa stol o'rinlari soni, `full_name` yuborilmasa «Mehmon» yoziladi. Telefon kiritilmagan bo'lsa `customer_phone` bo'sh matn keladi — telefon qatorini yashiring. Javob: `{ "message", "reservation" }`.
+
+**«Mehmon keldi»** (oldindan bron qilgan) — `PATCH /reservations/{id}` `{ "status": "seated" }`.
+
+**«Bo'shatish»** (mehmon ketdi) — `PATCH /reservations/{id}` `{ "status": "completed" }`. Unutilsa, stol 12 soatdan keyin o'zi bo'shaydi.
+
+**409 xatosi** (`error` maydoniga qarang, `message` ni ko'rsating):
+
+| `error` | Ma'nosi | Nima qilish |
+|---|---|---|
+| `TableSeated` | Stolda mehmon o'tiribdi | Avval «Bo'shatish» |
+| `TableBooked` | Yaqin vaqtga bron bor (`message` da vaqti) | «Baribir band qilish» tugmasi → o'sha so'rov `force: true` bilan |
+
+**Stol rangi:** sahifa ochilganda `GET /reservations?status=seated,confirmed,pending&from=<bugun>&to=<bugun>` ni (barcha sahifalarini) yuklang, `table.id` bo'yicha bo'yang: `seated` — qizil «Band», 2 soat ichida bron bo'lsa — sariq «19:00 ga bron», qolgani — yashil. `reservation:new` va `reservation:updated` hodisalarida yangilang, ularda endi `table_id` ham bor. Operatorning o'zi qilgan band `reservation:updated` bo'lib keladi, ovoz chiqmaydi.
 
 Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
 

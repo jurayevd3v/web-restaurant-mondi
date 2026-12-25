@@ -17,6 +17,7 @@ interface ReservationLike {
   id: number;
   status: string;
   reserved_at: Date;
+  table_id: number | null;
   guests: number;
   customer_name: string;
 }
@@ -65,6 +66,7 @@ export class RealtimeService {
       id: r.id,
       status: r.status,
       reserved_at: r.reserved_at,
+      table_id: r.table_id,
       guests: r.guests,
       customer_name: r.customer_name,
     });

@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/sequelize';
 import { fn, col, Op, Transaction, where as sqlWhere } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
+import { formatTashkent } from '../common/work-hours';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
   Reservation,
@@ -21,10 +22,14 @@ const PUBLIC_CACHE_MS = 30_000;
 /** Zallar sonini tekshirish uchun tranzaksiya qulfi (ixtiyoriy doimiy son). */
 const HALLS_LOCK = 4_812_001;
 
-export const ACTIVE_BOOKING: string[] = [
+const BOOKED: string[] = [
   ReservationStatus.PENDING,
   ReservationStatus.CONFIRMED,
 ];
+/** Stolni band qilib turadigan holatlar. */
+export const ACTIVE_BOOKING: string[] = [...BOOKED, ReservationStatus.SEATED];
+/** Operator bo'shatishni unutsa, stol abadiy band qolmasin. */
+const SEATED_MAX_MS = 12 * 60 * 60_000;
 
 const ITEM_FIELDS = [
   'id',
@@ -124,6 +129,33 @@ export class HallsService {
 
   // ======================= Bandlik =======================
 
+  /**
+   * Shu vaqtga to'qnashadigan bronlar. Bron ± TABLE_HOLD_MIN band qiladi. O'tirgan
+   * mehmon esa qachon ketishi noma'lum: stol hozirdan boshlab yana shuncha vaqt band.
+   */
+  private conflictWhere(at: Date) {
+    const hold = this.holdMs();
+    const now = Date.now();
+    const from = at.getTime() - hold;
+    return {
+      [Op.or]: [
+        {
+          status: BOOKED,
+          reserved_at: {
+            [Op.gt]: new Date(from),
+            [Op.lt]: new Date(at.getTime() + hold),
+          },
+        },
+        {
+          status: ReservationStatus.SEATED,
+          reserved_at: {
+            [Op.gt]: new Date(from < now ? now - SEATED_MAX_MS : from),
+          },
+        },
+      ],
+    };
+  }
+
   /** Shu vaqtga band stollar. `exceptId` — hisobga olinmaydigan bron (o'tkazish uchun). */
   async busyTableIds(
     at: Date,
@@ -131,16 +163,11 @@ export class HallsService {
     transaction?: Transaction,
     tableId?: number,
   ): Promise<number[]> {
-    const hold = this.holdMs();
     const rows = await this.reservations.findAll({
       attributes: ['table_id'],
       where: {
+        ...this.conflictWhere(at),
         table_id: tableId ?? { [Op.ne]: null },
-        status: ACTIVE_BOOKING,
-        reserved_at: {
-          [Op.gt]: new Date(at.getTime() - hold),
-          [Op.lt]: new Date(at.getTime() + hold),
-        },
         ...(exceptId ? { id: { [Op.ne]: exceptId } } : {}),
       },
       transaction,
@@ -173,6 +200,37 @@ export class HallsService {
   ) {
     const busy = await this.busyTableIds(at, exceptId, transaction, tableId);
     if (busy.length) throw new ConflictException('Bu stol shu vaqtga band');
+  }
+
+  /**
+   * Operator uchun: sababini aytadi. `force` — yaqin bron bo'lsa ham o'tqazish
+   * (mehmon bron vaqtigacha ketadi). O'tirgan mehmon ustiga hech qachon bo'lmaydi.
+   */
+  async assertFreeForStaff(
+    tableId: number,
+    at: Date,
+    transaction: Transaction,
+    opts: { exceptId?: number; force?: boolean } = {},
+  ) {
+    const rows = await this.reservations.findAll({
+      where: {
+        ...this.conflictWhere(at),
+        table_id: tableId,
+        ...(opts.exceptId ? { id: { [Op.ne]: opts.exceptId } } : {}),
+      },
+      order: [['reserved_at', 'ASC']],
+      transaction,
+    });
+    if (rows.some((r) => r.status === ReservationStatus.SEATED))
+      throw new ConflictException({
+        message: "Bu stolda hozir mehmon o'tiribdi. Avval stolni bo'shating.",
+        error: 'TableSeated',
+      });
+    if (rows.length && !opts.force)
+      throw new ConflictException({
+        message: `Bu stol ${formatTashkent(rows[0].reserved_at)} ga band qilingan (bron №${rows[0].id})`,
+        error: 'TableBooked',
+      });
   }
 
   // ======================= Tahrirlash =======================

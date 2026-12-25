@@ -29,6 +29,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEmpty,
   IsIn,
   IsInt,
@@ -46,6 +47,7 @@ import { Op, Transaction, WhereOptions } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { paginated, toPage } from '../common/pagination';
+import { normalizeUzPhone } from '../common/phone';
 import { isWithinWorkHours, parseFilterDate } from '../common/work-hours';
 import {
   AuthCustomer,
@@ -153,6 +155,60 @@ class UpdateReservationDto {
   @IsInt()
   @Min(1)
   table_id?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'true — stolda yaqin vaqtga bron bo‘lsa ham',
+  })
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
+}
+
+class StaffReservationDto {
+  @ApiProperty({ example: 14, description: 'Istalgan zaldagi stol' })
+  @IsInt()
+  @Min(1)
+  table_id: number;
+
+  @ApiPropertyOptional({
+    example: '2026-12-26T19:00:00+05:00',
+    description: 'Yuborilmasa — mehmon hozir o‘tirdi. Berilsa — oldindan bron',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  reserved_at?: string;
+
+  @ApiPropertyOptional({ description: 'Yuborilmasa — stol o‘rinlari soni' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  guests?: number;
+
+  @ApiPropertyOptional({ example: 'Ali' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  full_name?: string;
+
+  @ApiPropertyOptional({ example: '+998901234567' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  staff_note?: string;
+
+  @ApiPropertyOptional({
+    description: 'true — yaqin vaqtga bron bo‘lsa ham band qilish',
+  })
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 @Injectable()
@@ -332,6 +388,45 @@ export class ReservationsService {
     );
   }
 
+  /** Operator stolni o'zi band qiladi: mehmon hozir o'tirdi yoki telefon orqali bron. */
+  async createByStaff(dto: StaffReservationDto) {
+    const now = new Date();
+    const at = dto.reserved_at ? new Date(dto.reserved_at) : now;
+    const ahead = at.getTime() - now.getTime();
+    if (dto.reserved_at && !(ahead > 0 && ahead <= 30 * 24 * 60 * 60_000))
+      throw new BadRequestException(
+        'Bron vaqti kelajakda va 30 kundan oshmasligi kerak. Mehmon hozir o‘tirgan bo‘lsa vaqt yubormang.',
+      );
+    const phone = dto.phone?.trim() ? normalizeUzPhone(dto.phone) : '';
+    if (phone === null)
+      throw new BadRequestException('Telefon raqami noto‘g‘ri');
+    const created = await this.sequelize.transaction(async (t) => {
+      const { table, hall } = await this.halls.lockTable(dto.table_id, t);
+      await this.halls.assertFreeForStaff(table.id, at, t, {
+        force: dto.force,
+      });
+      return this.repo.create(
+        {
+          customer_id: null,
+          customer_name: dto.full_name?.trim() || 'Mehmon',
+          customer_phone: phone,
+          reserved_at: at,
+          guests: dto.guests ?? table.seats ?? 1,
+          status: dto.reserved_at
+            ? ReservationStatus.CONFIRMED
+            : ReservationStatus.SEATED,
+          staff_note: dto.staff_note?.trim() || null,
+          table_id: table.id,
+          table_label: this.tableLabel(hall, table),
+        },
+        { transaction: t },
+      );
+    });
+    // `reservation:new` emas: panelda ovoz faqat saytdan kelgan bronga chiqadi
+    this.realtime.reservation('reservation:updated', created);
+    return this.fresh(created.id);
+  }
+
   async mine(customer: AuthCustomer) {
     const rows = await this.repo.findAll({
       where: { customer_id: customer.id },
@@ -418,22 +513,29 @@ export class ReservationsService {
 
     const status = changes.status ?? r.status;
     const tableId = dto.table_id === undefined ? r.table_id : dto.table_id;
+    const seating =
+      status === ReservationStatus.SEATED &&
+      r.status !== ReservationStatus.SEATED;
     const reactivated =
       !ACTIVE_BOOKING.includes(r.status) && ACTIVE_BOOKING.includes(status);
+    const check =
+      ACTIVE_BOOKING.includes(status) &&
+      (typeof dto.table_id === 'number' || reactivated || seating);
     if (typeof dto.table_id === 'number') {
       // Operator istalgan stolga o'tkazadi (yashirin zal, kam joy ham mumkin)
       const { table, hall } = await this.halls.lockTable(dto.table_id, t);
       changes.table_id = table.id;
       changes.table_label = this.tableLabel(hall, table);
-    } else if (tableId && reactivated) {
+    } else if (tableId && check) {
       await this.halls.lockTable(tableId, t);
     }
-    if (
-      tableId &&
-      ACTIVE_BOOKING.includes(status) &&
-      (typeof dto.table_id === 'number' || reactivated)
-    ) {
-      await this.halls.assertFree(tableId, r.reserved_at, t, r.id);
+    if (tableId && check) {
+      await this.halls.assertFreeForStaff(
+        tableId,
+        status === ReservationStatus.SEATED ? new Date() : r.reserved_at,
+        t,
+        { exceptId: r.id, force: dto.force },
+      );
     }
     await r.update(changes, { transaction: t });
     return r;
@@ -519,6 +621,20 @@ export class ReservationsController {
     @Query('to') to?: string,
   ) {
     return this.service.list({ page, status, from, to });
+  }
+
+  @ApiOperation({
+    summary: 'Operator stolni o‘zi band qiladi',
+    description:
+      '`reserved_at` siz — mehmon hozir o‘tirdi (`seated`), stol bo‘shatilguncha band. `reserved_at` bilan — telefon orqali bron (`confirmed`).',
+  })
+  @Auth(...ORDER_STAFF_ROLES)
+  @Post('staff')
+  async createByStaff(@Body() dto: StaffReservationDto) {
+    return {
+      message: 'Reservation created',
+      reservation: await this.service.createByStaff(dto),
+    };
   }
 
   @ApiOperation({
