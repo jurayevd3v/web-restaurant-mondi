@@ -12,6 +12,7 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 
 - [ ] Savatda manzil tanlangach `GET /orders/delivery-quote` bilan yetkazish narxini ko'rsating (A2).
 - [ ] Yetkazib berishda to'lov usullarini shu javobdagi `payment_methods` dan oling: Tez Yetkaz ulangach «kuryerga karta» bo'lmaydi.
+- [ ] Naqd, Payme va Click bo'yicha to'liq ketma-ketlik — yangi **A2.1** bo'limi.
 - [ ] Kuzatish sahifasida kuryer bosqichi — yangi `delivery` obyekti. `courier` endi `on_the_way` dan oldin ham kelishi mumkin (A3).
 
 **Panel:**
@@ -250,7 +251,7 @@ Faqat `true` bo'lganlarini ko'rsating. Payme va Click hozircha `false` — kalit
 Buyurtma yaratilgach:
 
 1. Savatni (`mondi-cart`) tozalang.
-2. `pay_url` bo'sh bo'lmasa (Payme/Click tanlangan) — mijozni shu manzilga yo'naltiring. To'lovdan keyin u `/{til}/order/{track_token}` sahifasiga qaytadi.
+2. `pay_url` bo'sh bo'lmasa (Payme/Click tanlangan) — mijozni shu manzilga yo'naltiring (A2.1).
 3. Aks holda `/{til}/order/{track_token}` sahifasiga o'tkazing.
 
 **E'tibor bering:**
@@ -261,6 +262,56 @@ Buyurtma yaratilgach:
 - Kafe yopiq paytda «hozir» buyurtma qabul qilinmaydi (400) — «Belgilangan vaqtga» variantini taklif qiling.
 - 401 — sessiya yopilgan: kirish oynasini oching, forma ma'lumotlari va savatni saqlab qoling, kirgach buyurtmani qayta yuboring.
 - Buyurtma yaratilishi bilan mijozning Telegramiga «Buyurtma №… qabul qilindi» xabari boradi — begona odam uning nomidan buyurtma bersa, mijoz darhol biladi.
+
+## A2.1. To'lov: naqd, karta, Payme, Click
+
+Saytda karta raqami so'ralmaydi va to'lov formasi chizilmaydi. Payme va Click sahifasining tayyor havolasini backend beradi (`pay_url`). Havolani frontendda yig'mang, `merchant_id` yoki summani kodga yozmang.
+
+**Qaysi usullar ko'rinadi:**
+
+| Buyurtma turi | Ro'yxat qayerdan |
+|---|---|
+| `delivery` | `GET /orders/delivery-quote` → `payment_methods` |
+| `pickup`, `dine_in` | `GET /payments/methods` → `true` bo'lganlari |
+
+| `payment_method` | Tugma matni | Pulni kim oladi |
+|---|---|---|
+| `cash` | «Naqd» | Kuryer (yetkazishda) yoki kassa |
+| `card_on_delivery` | «Joyida karta bilan» | Kassa. Tez Yetkaz ulangach yetkazib berishda chiqmaydi |
+| `payme` | «Payme» | Onlayn, oldindan |
+| `click` | «Click» | Onlayn, oldindan |
+
+### Naqd yoki joyida karta
+
+1. `POST /orders`, `payment_method: "cash"` (yoki `"card_on_delivery"`).
+2. Javobda `pay_url: null`. Mijozni darhol `/{til}/order/{track_token}` sahifasiga o'tkazing.
+3. «To'lov: naqd, {total} so'm» deb ko'rsating. `payment_status` buyurtma yetkazilguncha `unpaid` bo'lib turadi — bu xato emas, «To'lanmagan» deb qizil yozmang.
+4. `delivered` bo'lganda backend o'zi `paid` qiladi.
+
+### Payme yoki Click
+
+Ikkalasi bir xil ishlaydi, faqat `payment_method` farq qiladi.
+
+1. `POST /orders`, `payment_method: "payme"` yoki `"click"`.
+2. Javobda `pay_url` keladi. Savatni tozalab, shu oynaning o'zida o'ting: `window.location.href = order.pay_url`. Yangi oyna (`window.open`) ochmang — telefonlarda bloklanadi.
+3. Mijoz Payme yoki Click sahifasida to'laydi va saytning `/uz/order/{track_token}` sahifasiga qaytadi. Qaytish har doim `/uz/` ga bo'ladi. Mijoz boshqa tilda bo'lgan bo'lsa, tilni saqlab qo'yib o'zingiz almashtiring.
+4. **Qaytib kelgani to'ladi degani emas.** Faqat `GET /orders/track/{track_token}` dagi `payment_status` ga qarang. Tasdiq bir necha soniya kechikishi mumkin: birinchi 1 daqiqa har 3 soniyada so'rang va «To'lov tekshirilmoqda…» deb yozing, keyin odatdagidek 10–15 soniyada.
+
+| Javob | Sahifada nima ko'rsatiladi |
+|---|---|
+| `status: pending`, `payment_status: unpaid`, `pay_url` bor | «To'lov kutilmoqda» + **«To'lash»** tugmasi (`pay_url`) + «Bekor qilish» (`can_cancel`) |
+| `status: pending`, `payment_status: paid` | «To'landi ✅ Kafe buyurtmani tekshirmoqda». `pay_url` endi `null` |
+| `status: cancelled`, `payment_status: unpaid` | «Bekor qilindi» + `cancel_reason` |
+| `status: cancelled`, `payment_status: refund_required` | «Bekor qilindi. Pulingiz qaytariladi» + kafe telefoni |
+| `status: cancelled`, `payment_status: refunded` | «Bekor qilindi. Pul qaytarildi» |
+
+- Mijoz to'lamay sahifani yopsa, buyurtma `unpaid` bo'lib turadi. «Mening buyurtmalarim» da ham «To'lash» tugmasini ko'rsating.
+- `pay_url` ni saqlab qo'ymang, har safar yangi javobdan oling.
+- Mijoz to'lov usulini o'zi almashtira olmaydi: buyurtmani bekor qilib, qaytadan beradi yoki kafega qo'ng'iroq qiladi (operator naqdga o'tkazadi).
+- To'langan buyurtmani mijoz bekor qila olmaydi (`can_cancel: false`) — kafega qo'ng'iroq qiladi.
+- Kafe onlayn buyurtmani faqat to'lov kelgach tasdiqlay oladi.
+
+**Sinash.** Payme va Click hozir `false`: maxfiy kalitlar hali serverga yozilmagan, shu holatda `POST /orders` 400 qaytaradi. Tugmalar va yuqoridagi holatlarni hozir yozib qo'ying. Kalitlar yozilishi bilan usullar o'zi chiqadi, frontendni qayta chiqarish shart emas.
 
 ## A3. Buyurtmani kuzatish sahifasi
 
@@ -276,7 +327,7 @@ Yangi sahifa: `/{til}/order/{track_token}`.
 - `delivery` — kuryer bosqichi yoki `null`: `{ "status": "assigned", "label": "Kuryer restoranga yo'lda", "eta_min": 18 }`. `status`: `new` (kuryer kutilmoqda), `assigned`, `onway`, `delivered`, `cancelled`. `eta_min` `null` bo'lishi mumkin.
 - Kuryer yo'lda almashtirilsa holat `on_the_way` dan `ready` ga qaytishi mumkin.
 - Naqd buyurtmada yetkazish narxi tasdiqlashdan keyin aniqlashishi mumkin — `total` ni har safar javobdan oling.
-- `pay_url` bo'sh bo'lmasa — «To'lash» tugmasi. `payment_status = paid` — «To'landi».
+- To'lov holatlari va «To'lash» tugmasi — A2.1 jadvali bo'yicha.
 
 Holat o'zgarishi haqida mijozga Telegram bot ham xabar yuboradi.
 
@@ -483,7 +534,7 @@ Tugmalarni `allowed_statuses` bo'yicha chizing — ruxsat etilmagan o'tishga bac
 - `payment_method` — onlayn to'lov amalga oshmasa naqdga o'tkazish (`cash` yoki `card_on_delivery`; Tez Yetkaz ulangach yetkazib berishda faqat `cash`).
 - Yetkazib berish buyurtmasida ikkalasini ham **tasdiqlashdan oldin** o'zgartiring: Tez Yetkazga ketgan buyurtmada 400 qaytadi.
 
-**Onlayn to'lov:** `payme`/`click` buyurtmasi `payment_status = paid` bo'lmaguncha «Tayyorlanmoqda» ga o'tmaydi. Kartochkada «To'lov kutilmoqda» belgisini ko'rsating.
+**Onlayn to'lov:** `payme`/`click` buyurtmasi `payment_status = paid` bo'lmaguncha «Tayyorlanmoqda» ga o'tmaydi. Kartochkada «To'lov kutilmoqda» belgisini ko'rsating. Pul kelganda buyurtma `order:new` (`reason: "paid"`) hodisasi bilan keladi — ovoz shu paytda. Mijoz to'lay olmasa: «Naqdga o'tkazish» tugmasi → `PATCH /staff/orders/{id}` `{ "payment_method": "cash" }`.
 
 `payment_status` qiymatlari: `unpaid`, `paid`, `refund_required` (to'langan buyurtma bekor qilindi — pulni Payme/Click kabinetidan qaytarish kerak; qizil belgi bilan ko'rsating), `refunded`.
 
