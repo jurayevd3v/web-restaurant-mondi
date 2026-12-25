@@ -6,6 +6,11 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-26: kengaytirilgan statistika
+
+- [ ] Panel, «Statistika»: hozirgi hisobot ostiga yangi bloklar — taqqoslash, kunlik grafik, top taomlar, tezlik, soatlar, mijozlar (B3, «Kengaytirilgan statistika»).
+- [ ] «Excel yuklash» tugmasi: buyurtmalar va taomlar.
+
 ## 2026-12-25: favqulodda to'xtatish
 
 - [ ] Panel: «Qabul qilish» bo'limi — yetkazib berish, olib ketish, kafe ichida va stol band qilish uchun 4 ta alohida yoqish-o'chirish tugmasi (B10).
@@ -646,6 +651,65 @@ Pul summalariga faqat **yetkazilgan** buyurtmalar kiradi (`refund_required` dan 
 | `refund_required` | «Qaytarilishi kerak»: to'langan, lekin bekor qilingan. 0 dan katta bo'lsa qizil |
 
 Tez Yetkaz bloki ostiga yozing: «Komissiya hisobga olinmagan».
+
+### Kengaytirilgan statistika (ADMIN, SUPER_ADMIN)
+
+`GET /staff/orders/analytics?from=2026-12-01&to=2026-12-26&type=delivery`
+
+Sanalar yuqoridagi hisobot bilan bir xil ishlaydi. `type` ixtiyoriy: `delivery`, `pickup`, `dine_in`. Davr 1 yildan oshsa yoki sana noto'g'ri bo'lsa — 400. `/stats` o'zgarmagan, pul hisobi (to'lov turlari, Tez Yetkaz) o'sha yerdan olinadi.
+
+```json
+{
+  "from": "2026-11-30T19:00:00.000Z",
+  "to": "2026-12-26T19:00:00.000Z",
+  "type": null,
+  "summary": { "orders_total": 5, "delivered_count": 4, "cancelled_count": 1, "items_revenue": 138000, "average_check": 34500 },
+  "previous": { "orders_total": 1, "delivered_count": 1, "cancelled_count": 0, "items_revenue": 30000, "average_check": 30000 },
+  "daily": [ { "date": "2026-12-01", "orders": 2, "delivered": 2, "cancelled": 0, "items_revenue": 105000 } ],
+  "hours": [ { "hour": 0, "orders": 1 } ],
+  "weekdays": [ { "weekday": 1, "orders": 0 } ],
+  "top_dishes": [ { "menu_id": 12, "name": "Osh", "quantity": 3, "orders": 2, "revenue": 100000 } ],
+  "speed": [ { "stage": "accept", "count": 3, "median_min": 4, "avg_min": 5.3, "norm_min": 5, "late_count": 1 } ],
+  "customers": { "total": 3, "new": 1, "returning": 2 }
+}
+```
+
+| Maydon | Ekranda |
+|---|---|
+| `summary.average_check` | «O'rtacha chek»: yetkazish pulisiz, faqat yetkazilgan buyurtmalar |
+| `previous` | Xuddi shu uzunlikdagi oldingi davr. Har raqam yonida ↑/↓ foiz. Oldingisi 0 bo'lsa foiz ko'rsatmang |
+| `daily` | Grafik: ustun — `items_revenue`, ustiga bosilganda buyurtmalar soni. Buyurtmasiz kunlar ham keladi |
+| `hours`, `weekdays` | «Qachon ko'p buyurtma tushadi». Doim 24 va 7 ta qator, `weekday`: 1 — dushanba, 7 — yakshanba |
+| `top_dishes` | Jadval, 20 tagacha, soni bo'yicha tartiblangan. `menu_id: null` — menyudan o'chirilgan taom, rasmsiz ko'rsating |
+| `speed` | «Buyurtma tezligi», pastdagi jadval |
+| `customers` | «Yangi» va «Qaytgan» mijozlar |
+
+`speed` da doim 6 ta bosqich shu tartibda keladi:
+
+| `stage` | Nomi |
+|---|---|
+| `accept` | Qabul qilish (tasdiqlashgacha) |
+| `prepare` | Tayyorlash |
+| `courier_wait` | Kuryerni kutish |
+| `delivery` | Yetkazish |
+| `pickup_wait` | Mijoz olib ketishini kutish |
+| `full` | Boshidan oxirigacha |
+
+Asosiy raqam — `median_min` («Odatda 4 daqiqa»): bitta unutilgan buyurtma `avg_min` ni buzib yuboradi. `count: 0` bo'lsa `median_min` — `null`, «—» ko'rsating. `norm_min` bor bosqichlarda «Me'yor 5 daq, kechikkan: 1 ta»; `late_count > 0` bo'lsa sariq. Oldindan vaqt belgilangan buyurtmalar tezlikka kirmaydi.
+
+**Excel yuklash:** `GET /staff/orders/export?kind=orders&from=...&to=...&type=...`. `kind`: `orders` (buyurtmalar) yoki `dishes` (hamma taomlar soni va tushumi). Token kerak, shuning uchun oddiy havola ishlamaydi:
+
+```ts
+const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+if (!res.ok) throw new Error()
+const a = document.createElement('a')
+a.href = URL.createObjectURL(await res.blob())
+a.download = `mondi-buyurtmalar-${from}_${to}.csv`
+a.click()
+URL.revokeObjectURL(a.href)
+```
+
+`res.text()` ishlatmang: fayl boshidagi belgi yo'qoladi va Excel kirill harflarini buzadi. Faylda mijoz ismi, telefoni va manzili yo'q.
 
 ## B4. Bronlar (OPERATOR, ADMIN, SUPER_ADMIN)
 

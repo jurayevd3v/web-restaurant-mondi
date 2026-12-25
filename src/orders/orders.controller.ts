@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -27,6 +28,7 @@ import {
   UpdateOrderDto,
   UpdateOrderStatusDto,
 } from './dto/order.dto';
+import { OrdersAnalyticsService } from './orders-analytics.service';
 import { OrdersService } from './orders.service';
 
 @ApiTags('Orders — mijoz')
@@ -115,7 +117,10 @@ export class OrdersController {
 @ApiTags('Orders — xodimlar')
 @Controller('staff/orders')
 export class StaffOrdersController {
-  constructor(private readonly service: OrdersService) {}
+  constructor(
+    private readonly service: OrdersService,
+    private readonly reports: OrdersAnalyticsService,
+  ) {}
 
   @ApiOperation({
     summary: 'Buyurtmalar ro‘yxati',
@@ -153,6 +158,40 @@ export class StaffOrdersController {
   @Get('stats')
   stats(@Query('from') from?: string, @Query('to') to?: string) {
     return this.service.stats(from, to);
+  }
+
+  @ApiOperation({
+    summary: 'Kengaytirilgan statistika (ADMIN, SUPER_ADMIN)',
+    description:
+      "O'rtacha chek, oldingi davr bilan taqqoslash, kunlik grafik, soat va hafta kunlari, top taomlar, bosqichlar tezligi, yangi/qaytgan mijozlar. `type`: delivery, pickup, dine_in.",
+  })
+  @Auth()
+  @Get('analytics')
+  analytics(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('type') type?: string,
+  ) {
+    return this.reports.analytics(from, to, type);
+  }
+
+  @ApiOperation({
+    summary: 'Excel uchun CSV (ADMIN, SUPER_ADMIN)',
+    description:
+      "`kind`: orders (buyurtmalar) yoki dishes (taomlar). Mijozning shaxsiy ma'lumotlari faylga kirmaydi.",
+  })
+  @Auth()
+  @Get('export')
+  async export(
+    @Query('kind') kind?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('type') type?: string,
+  ) {
+    return new StreamableFile(await this.reports.csv(kind, from, to, type), {
+      type: 'text/csv; charset=utf-8',
+      disposition: `attachment; filename="mondi-${kind || 'orders'}.csv"`,
+    });
   }
 
   @ApiOperation({

@@ -8,6 +8,7 @@ import { OrderItem } from './models/order-item.model';
 import { OrderStatusLog } from './models/order-status-log.model';
 import { Order } from './models/order.model';
 import { OrdersController, StaffOrdersController } from './orders.controller';
+import { OrdersAnalyticsService } from './orders-analytics.service';
 import { OrdersService } from './orders.service';
 import { TezYetkazClient } from './tez-yetkaz.client';
 import { TezYetkazSyncService } from './tez-yetkaz-sync.service';
@@ -26,6 +27,7 @@ import { TezYetkazSyncService } from './tez-yetkaz-sync.service';
   controllers: [OrdersController, StaffOrdersController],
   providers: [
     OrdersService,
+    OrdersAnalyticsService,
     DispatchService,
     TezYetkazClient,
     TezYetkazSyncService,
