@@ -582,7 +582,7 @@ if (typeof window !== 'undefined') addEventListener('pagehide', flush)
 
 ## A10. Chegirmali narx
 
-`GET /menu`, `GET /menu/{id}` va `GET /category` (`records`) dagi har bir taomda:
+`GET /menu`, `GET /menu/{id}` va `GET /category/{id}` (`menu`) dagi har bir taomda:
 
 ```json
 { "id": 314, "price": "50000", "discount": "20", "final_price": 40000 }
