@@ -166,7 +166,7 @@ Kategoriya ichida taomlarni `sort` bo'yicha **ilovaning o'zi** tartiblaydi (`0` 
 
 ## 5. Dizayn — `GET /theme`
 
-Backend **qaysi mavzu tanlanganini** beradi. Mavzu ranglari `DESIGN.md` 8-bo'limida, ularni ilovaga kiritib qo'ying.
+Backend **qaysi mavzu tanlanganini** beradi. **To'liq qo'llanma — ranglar, fon hisobi, o'yinchoqlar joylashuvi va tekshiruvlar: `MOBILE_THEME_API.md`.** Quyida qisqachasi.
 
 ```json
 {
@@ -206,7 +206,7 @@ Backend **qaysi mavzu tanlanganini** beradi. Mavzu ranglari `DESIGN.md` 8-bo'lim
 | `size` | Katta ekrandagi o'lcham, piksel, 28–200 |
 | `color` | `#rrggbb` yoki `null` (o'yinchoqning o'z rangi) |
 
-Backend faqat ro'yxatni beradi, rasmini emas. O'yinchoqlarning SVG fayllarini va `x`, `y` o'yinchoqning markazimi yoki burchagimi ekanini **frontendchidan oling**, shunda planshet va saytda bir xil chiqadi.
+Backend faqat ro'yxatni beradi, rasmini emas. SVG fayllar `mondi-mavzu-rasmlar.zip` da. Osilgan o'yinchoqlarda (`bauble`, `bell`, `lantern`) `y` — pastki cheti, qolganlarida `x`, `y` — markazi.
 
 **Mavzuni tanlash** (ilova ichida, internetsiz, har kuni qayta hisoblanadi):
 
@@ -230,7 +230,7 @@ mode = auto    → 1) events ichida bugun tushgan birinchi yozuv
 | `winter` / `spring` / `summer` / `autumn` | dek–fev / mar–may / iyun–avg / sen–noy |
 | `ramadan`, `eid` | faqat `events` dan yoki `manual` da |
 
-Ilova bilmaydigan kalit kelsa: `events` da tashlab keting, `manual` da `default` ni qo'ying.
+Ilova bilmaydigan kalit kelsa: `events` da tashlab keting, `manual` da `auto` dagidek kalendar bo'yicha tanlang (sayt ham shunday qiladi).
 
 Admin panelda dizaynni o'zgartirsa, planshet uni **keyingi yangilashda** oladi. Saqlangandan keyin javob 1 daqiqagacha keshda turishi mumkin.
 
