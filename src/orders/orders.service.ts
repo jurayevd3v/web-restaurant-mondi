@@ -26,6 +26,7 @@ import { Customer } from '../customer/models/customer.model';
 import { OtpService } from '../customer/otp.service';
 import { AuthUser } from '../decorators/current-user.decorator';
 import { Category } from '../category/models/category.model';
+import { finalPrice } from '../menu/menu-price';
 import { Menu } from '../menu/models/menu.model';
 import { buildPayUrl, isProviderEnabled } from '../payments/payment-config';
 import { OrderingService } from '../ordering/ordering.controller';
@@ -127,7 +128,14 @@ export class OrdersService {
       qty.set(it.menu_id, (qty.get(it.menu_id) ?? 0) + it.quantity);
     const menus = await this.menus.findAll({
       where: { id: [...qty.keys()] },
-      attributes: ['id', 'name', 'price', 'is_available', 'is_archived'],
+      attributes: [
+        'id',
+        'name',
+        'price',
+        'discount',
+        'is_available',
+        'is_archived',
+      ],
       include: [{ model: Category, attributes: ['id', 'is_archived'] }],
       transaction,
     });
@@ -141,8 +149,8 @@ export class OrdersService {
         );
       if (!menu.is_available || menu.is_archived || menu.category?.is_archived)
         throw new BadRequestException(`«${menu.name}» hozircha mavjud emas`);
-      const price = Number(String(menu.price).replace(/\s/g, ''));
-      if (!Number.isInteger(price) || price <= 0) {
+      const price = finalPrice(menu.price, menu.discount);
+      if (price === null) {
         throw new BadRequestException(`«${menu.name}» narxi belgilanmagan`);
       }
       if (quantity > 50)

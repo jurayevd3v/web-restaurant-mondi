@@ -7,6 +7,7 @@ import {
   Table,
 } from 'sequelize-typescript';
 import { Category } from '../../category/models/category.model';
+import { finalPrice } from '../menu-price';
 
 interface MenuAttr {
   category_id: number;
@@ -45,6 +46,18 @@ export class Menu extends Model<Menu, MenuAttr> {
     type: DataType.STRING,
   })
   discount: string;
+
+  /** Bazada saqlanmaydi: chegirma ayrilgan narx. */
+  @Column({
+    type: DataType.VIRTUAL(DataType.INTEGER, ['price', 'discount']),
+    get(this: Menu) {
+      return finalPrice(
+        this.getDataValue('price'),
+        this.getDataValue('discount'),
+      );
+    },
+  })
+  final_price: number | null;
 
   @Column({
     type: DataType.BOOLEAN,

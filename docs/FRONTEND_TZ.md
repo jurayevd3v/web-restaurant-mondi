@@ -6,6 +6,13 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-26: taom chegirmasi
+
+- [ ] **Sayt:** taomda yangi `final_price` maydoni bor, narx sifatida shuni ishlating va eski narxni ustidan chizib ko'rsating (A10).
+- [ ] Panel: chegirma maydoni ostida yakuniy narx (B7, «Chegirma»).
+
+Backend chegirmani endi buyurtma narxidan haqiqatan ayiradi. Sayt yangilanguncha kafe chegirma qo'ymaydi, aks holda saytdagi narx buyurtmadagidan baland ko'rinadi.
+
 ## 2026-12-26: sayt tashriflari
 
 - [ ] **Sayt (avval shu):** harakatlarni `POST /visits` ga yuborish, tayyor kod A9 da. U yoqilmaguncha hisobot bo'sh turadi.
@@ -573,6 +580,30 @@ if (typeof window !== 'undefined') addEventListener('pagehide', flush)
 - `page` ni `usePathname()` o'zgarganda yuboring. React Strict Mode da ikki marta ketmasin (oxirgi yuborilgan yo'lni `useRef` da saqlang).
 - Lokal ishlab chiqishda (`NODE_ENV !== 'production'`) yubormang, aks holda jonli hisobot buziladi.
 
+## A10. Chegirmali narx
+
+`GET /menu`, `GET /menu/{id}` va `GET /category` (`records`) dagi har bir taomda:
+
+```json
+{ "id": 314, "price": "50000", "discount": "20", "final_price": 40000 }
+```
+
+| Maydon | Ma'nosi |
+|---|---|
+| `price` | Asl narx, matn |
+| `discount` | Foiz, matn: `"20"`. `null`, `""` yoki `"0"` — chegirma yo'q |
+| `final_price` | Mijoz to'laydigan narx, **son**. Chegirma bo'lmasa `price` ga teng. Narx noto'g'ri yozilgan bo'lsa `null` |
+
+**Foizdan o'zingiz hisoblamang:** backend 100 so'mgacha pastga yaxlitlaydi, buyurtma ham shu `final_price` bilan hisoblanadi.
+
+O'zgartiriladigan joylar:
+
+1. `lib/menu.ts`, `normalize`: `price: r.final_price ?? (Number(r.price) || 0)` va yangi `oldPrice: Number(r.price) || 0`. `RawRecord` ga `final_price?: number | null` qo'shing.
+2. `components/live.ts`: jonli narx ham `r.final_price ?? (Number(r.price) || 0)`. Savatdagi eski narxlar shu orqali yangilanadi.
+3. `DishCard.tsx`, taom sahifasi va `home/Sections.tsx`: `oldPrice > price` bo'lsa, yangi narx yonida eskisi `<del>` ichida, kichikroq va kulrang. «Chegirma 20%» belgisi hozirgidek qoladi.
+
+Savat, buyurtma formasi, bron va SEO `price` ni ishlatadi, 1 va 2 dan keyin ular o'zi to'g'ri bo'ladi. Buyurtma berilgandan keyin doim javobdagi summani ko'rsating.
+
 ---
 
 # B. Xodimlar paneli
@@ -918,6 +949,13 @@ Arxivdagi taom yoki kategoriya saytda, ilovada va oddiy ro'yxatlarda (`GET /menu
 - Kategoriya arxivlansa, ichidagi barcha taomlar ham yashirinadi.
 - Ro'yxat (panel tokeni bilan): `GET /menu/archive` → `{ "categories": [...], "menu": [...] }`. Kategoriyasi arxivda bo'lgan taomlar ham `menu` da keladi.
 - Yangi rasm qo'yilgan taomni qaytarish: bitta `PUT` da `image` va `is_archived: false`.
+
+### Chegirma
+
+- `POST /menu` va `PUT /menu/{id}` da `discount`: 0 dan 99 gacha butun son, `%` belgisisiz. Boshqasi — 400.
+- Chegirmani olib tashlash: `discount` ni **bo'sh matn** (`""`) yoki `"0"` qilib yuboring. Maydon yuborilmasa, eski chegirma qoladi.
+- Formada maydon ostida «Mijoz to'laydi: 40 000 so'm» deb ko'rsating: `Math.floor(price * (100 - discount) / 100 / 100) * 100`. Saqlangandan keyin `final_price` ni ishlating.
+- Ro'yxatda chegirmali taomda `final_price`, yonida ustidan chizilgan `price`.
 
 ---
 

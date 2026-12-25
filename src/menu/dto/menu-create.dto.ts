@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   Allow,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -28,11 +30,19 @@ export class MenuCreateDto {
   @MaxLength(255)
   price: string;
 
-  @ApiPropertyOptional({ example: '60', description: 'Menu discount' })
-  @BlankToUndefined()
+  @ApiPropertyOptional({
+    example: '20',
+    description: "Chegirma foizi, 0–99. Bo'sh matn — chegirmani olib tashlash",
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' || typeof value === 'number'
+      ? String(value).trim()
+      : value,
+  )
   @IsOptional()
-  @IsString()
-  @MaxLength(255)
+  @Matches(/^\d{0,2}$/, {
+    message: "Chegirma 0 dan 99 gacha butun son bo'lishi kerak",
+  })
   discount?: string;
 
   @ApiPropertyOptional({ example: true, description: 'Menu type' })

@@ -7,6 +7,10 @@ Ilova **internetsiz ishlaydi**. Xodim bir marta internetga ulab login qiladi, il
 - API manzili: `https://dev.mondicafe.uz/api`
 - Rasmlar: `https://dev.mondicafe.uz/{image}` (`/api` siz)
 
+## 2026-12-26 dagi o'zgarishlar
+
+- [ ] **Chegirmali narx.** Taomda yangi `final_price` maydoni bor. Narx sifatida shuni ko'rsating. U `price` dan kichik bo'lsa, yonida `price` ni ustidan chizib ko'rsating (4-bo'lim).
+
 ## 2026-12-25 dagi o'zgarishlar
 
 Yangi manzil yo'q, login ham o'zgarmadi. Faqat javoblarga maydon qo'shildi:
@@ -138,6 +142,7 @@ Barcha taomlar bitta ro'yxatda, sahifasiz:
     "name": "Омлет с помидором",
     "price": "33000",
     "discount": "",
+    "final_price": 33000,
     "type": false,
     "new": false,
     "description": "Tuxum va qaymoqdan tayyorlangan mayin omlet...",
@@ -154,13 +159,14 @@ Barcha taomlar bitta ro'yxatda, sahifasiz:
 | Maydon | Ma'nosi |
 |---|---|
 | `category_id` | Taom qaysi kategoriya ichida turishi |
-| `price` | So'mda, **matn** (`"33000"`). Ekranda `33 000 so'm` |
+| `final_price` | Mijoz to'laydigan narx, so'mda, **son**. Ekranda `33 000 so'm`. `null` bo'lsa `price` ni ko'rsating |
+| `price` | Chegirmasiz asl narx, **matn** (`"33000"`) |
 | `type` | `true` — «Xit» belgisi |
 | `new` | `true` — «Yangi» belgisi |
 | `is_available` | `false` — hozircha yo'q: «Hozircha yo'q» deb ko'rsating |
 | `is_archived` | Doim `false`, ishlatish shart emas |
 | `description` | Bo'sh bo'lishi mumkin |
-| `discount` | Ishlatmang |
+| `discount` | Chegirma foizi, matn (`"20"`). `null`, `""` yoki `"0"` — chegirma yo'q. Narxni o'zingiz hisoblamang, `final_price` tayyor |
 
 Kategoriya ichida taomlarni `sort` bo'yicha **ilovaning o'zi** tartiblaydi (`0` yoki `null` — oxirida). Nomlar bitta tilda keladi, tarjimasi yo'q.
 
