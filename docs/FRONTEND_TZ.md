@@ -13,6 +13,7 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - [ ] Savatda manzil tanlangach `GET /orders/delivery-quote` bilan yetkazish narxini ko'rsating (A2).
 - [ ] Yetkazib berishda to'lov usullarini shu javobdagi `payment_methods` dan oling: Tez Yetkaz ulangach «kuryerga karta» bo'lmaydi.
 - [ ] Naqd, Payme va Click bo'yicha to'liq ketma-ketlik — yangi **A2.1** bo'limi.
+- [ ] Payme va Click hozircha yoqilmagan: ularni o'chiq holda, **«Tez kunda»** yozuvi bilan ko'rsating (A2.1).
 - [ ] Kuzatish sahifasida kuryer bosqichi — yangi `delivery` obyekti. `courier` endi `on_the_way` dan oldin ham kelishi mumkin (A3).
 
 **Panel:**
@@ -208,7 +209,7 @@ Javob:
 ```
 
 - `exact: false` — narx taxminiy, oldiga «taxminan» deb yozing. `distance_km` va `eta_min` `null` bo'lishi mumkin.
-- `payment_methods` — yetkazib berishda faqat shu usullarni ko'rsating. `pickup` va `dine_in` da avvalgidek `GET /payments/methods`.
+- `payment_methods` — yetkazib berishda faqat shu usullarni tanlasa bo'ladi (Payme va Click ro'yxatda bo'lmasa — «Tez kunda», A2.1). `pickup` va `dine_in` da avvalgidek `GET /payments/methods`.
 - 400 — manzil hududdan tashqarida. Xaritani surganda emas, nuqta tanlangandan keyin so'rang: limit daqiqasiga 20 ta.
 
 **To'lov usullari.** Sahifa ochilganda `GET /payments/methods` so'rang:
@@ -217,7 +218,7 @@ Javob:
 { "cash": true, "card_on_delivery": true, "payme": false, "click": false }
 ```
 
-Faqat `true` bo'lganlarini ko'rsating. Payme va Click hozircha `false` — kalitlar ulanganda backend o'zi `true` qaytaradi, frontendni qayta chiqarish shart emas.
+`true` bo'lganlarini tanlasa bo'ladi. `payme` va `click` `false` bo'lsa — «Tez kunda» (A2.1). Kalitlar ulanganda backend o'zi `true` qaytaradi, frontendni qayta chiqarish shart emas.
 
 **Javob:**
 
@@ -274,6 +275,15 @@ Saytda karta raqami so'ralmaydi va to'lov formasi chizilmaydi. Payme va Click sa
 | `delivery` | `GET /orders/delivery-quote` → `payment_methods` |
 | `pickup`, `dine_in` | `GET /payments/methods` → `true` bo'lganlari |
 
+**«Tez kunda».** Payme va Click har doim ko'rinadi:
+
+- Ro'yxatda bor (yoki `true`) — oddiy tugma, tanlasa bo'ladi.
+- Ro'yxatda yo'q (yoki `false`) — kulrang, bosilmaydi (`disabled`), yonida «Tez kunda» (ruscha «Скоро»). `POST /orders` ga yuborilmaydi.
+- Standart tanlov — «Naqd».
+- «Tez kunda» ni kodga qotirib qo'ymang, faqat API javobiga qarab chiqaring: kalit serverga yozilgan kuni tugmalar o'zi ochiladi.
+
+`card_on_delivery` ro'yxatda bo'lmasa, uni umuman ko'rsatmang («Tez kunda» emas).
+
 | `payment_method` | Tugma matni | Pulni kim oladi |
 |---|---|---|
 | `cash` | «Naqd» | Kuryer (yetkazishda) yoki kassa |
@@ -311,7 +321,7 @@ Ikkalasi bir xil ishlaydi, faqat `payment_method` farq qiladi.
 - To'langan buyurtmani mijoz bekor qila olmaydi (`can_cancel: false`) — kafega qo'ng'iroq qiladi.
 - Kafe onlayn buyurtmani faqat to'lov kelgach tasdiqlay oladi.
 
-**Sinash.** Payme va Click hozir `false`: maxfiy kalitlar hali serverga yozilmagan, shu holatda `POST /orders` 400 qaytaradi. Tugmalar va yuqoridagi holatlarni hozir yozib qo'ying. Kalitlar yozilishi bilan usullar o'zi chiqadi, frontendni qayta chiqarish shart emas.
+**Sinash.** Payme va Click hozir `false`: maxfiy kalitlar hali serverga yozilmagan, shu holatda `POST /orders` 400 qaytaradi. Yuqoridagi holatlarni hozir yozib qo'ying: kalitlar yozilishi bilan «Tez kunda» o'zi yo'qoladi va tugmalar ishlaydi, frontendni qayta chiqarish shart emas.
 
 ## A3. Buyurtmani kuzatish sahifasi
 
