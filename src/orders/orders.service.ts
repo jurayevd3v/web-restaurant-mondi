@@ -28,6 +28,8 @@ import { AuthUser } from '../decorators/current-user.decorator';
 import { Category } from '../category/models/category.model';
 import { Menu } from '../menu/models/menu.model';
 import { buildPayUrl, isProviderEnabled } from '../payments/payment-config';
+import { OrderingService } from '../ordering/ordering.controller';
+import { OrderingChannel } from '../ordering/ordering.model';
 import { RealtimeService } from '../realtime/realtime.service';
 import { TelegramService } from '../telegram/telegram.service';
 import {
@@ -100,6 +102,7 @@ export class OrdersService {
     private readonly realtime: RealtimeService,
     private readonly dispatch: DispatchService,
     private readonly tezYetkaz: TezYetkazClient,
+    private readonly ordering: OrderingService,
     private readonly config: ConfigService,
   ) {}
 
@@ -271,6 +274,9 @@ export class OrdersService {
     } = {},
   ): Promise<Order> {
     const delivery = dto.type === OrderType.DELIVERY;
+    // Bron bilan birga berilgan taomlar bronning o'zi bilan tekshirilgan
+    if (!opts.reservationId)
+      await this.ordering.assertOpen(dto.type as OrderingChannel);
     if (
       ONLINE_METHODS.includes(dto.payment_method) &&
       !isProviderEnabled(this.config, dto.payment_method)

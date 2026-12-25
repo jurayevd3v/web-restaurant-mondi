@@ -18,6 +18,7 @@ import { FilesModule } from './files/files.module';
 import { AppThrottlerGuard } from './guards/app-throttler.guard';
 import { MenuModule } from './menu/menu.module';
 import { CustomerModule } from './customer/customer.module';
+import { OrderingModule } from './ordering/ordering.module';
 import { OrdersModule } from './orders/orders.module';
 import { PartnersModule } from './partners/partners.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -100,6 +101,7 @@ import { ThemeModule } from './theme/theme.module';
     MenuModule,
     EmployeeModule,
     CommentsModule,
+    OrderingModule,
     OrdersModule,
     ReservationsModule,
     PaymentsModule,

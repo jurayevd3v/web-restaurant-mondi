@@ -47,6 +47,7 @@ import { Op, Transaction, WhereOptions } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { Admin } from '../admin/models/admin.model';
+import { StaffStamp, staffStamp } from '../admin/staff-stamp';
 import { paginated, toPage } from '../common/pagination';
 import { normalizeUzPhone } from '../common/phone';
 import { isWithinWorkHours, parseFilterDate } from '../common/work-hours';
@@ -62,13 +63,13 @@ import { Hall, HallItem } from '../halls/hall.model';
 import { ACTIVE_BOOKING, HallsService } from '../halls/halls.service';
 import { OrderItemDto } from '../orders/dto/order.dto';
 import { OrderType, PaymentMethod } from '../orders/order.constants';
+import { OrderingService } from '../ordering/ordering.controller';
 import { OrdersService } from '../orders/orders.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { TelegramService } from '../telegram/telegram.service';
 import {
   Reservation,
   RESERVATION_STATUSES,
-  ReservationStaff,
   ReservationStatus,
 } from './reservation.model';
 
@@ -226,6 +227,7 @@ export class ReservationsService {
     private readonly realtime: RealtimeService,
     private readonly config: ConfigService,
     private readonly halls: HallsService,
+    private readonly ordering: OrderingService,
   ) {}
 
   private readonly include = [
@@ -235,14 +237,6 @@ export class ReservationsService {
       include: [{ model: Hall, attributes: ['id', 'name'] }],
     },
   ];
-
-  /** Xodimning hozirgi ismi va roli — bronda nusxasi saqlanadi. */
-  private async staffStamp(user: AuthUser): Promise<ReservationStaff> {
-    const admin = await this.admins.findByPk(user.id, {
-      attributes: ['id', 'name'],
-    });
-    return { id: user.id, name: admin?.name ?? '', role: user.role };
-  }
 
   /**
    * Javobdagi bron: `table` — stol va zal nomi (stolsiz bo'lsa null),
@@ -291,6 +285,7 @@ export class ReservationsService {
   }
 
   async create(customer: AuthCustomer, dto: CreateReservationDto) {
+    await this.ordering.assertOpen('booking');
     const at = new Date(dto.reserved_at);
     const ahead = at.getTime() - Date.now();
     if (
@@ -420,7 +415,7 @@ export class ReservationsService {
     const phone = dto.phone?.trim() ? normalizeUzPhone(dto.phone) : '';
     if (phone === null)
       throw new BadRequestException('Telefon raqami noto‘g‘ri');
-    const staff = await this.staffStamp(user);
+    const staff = await staffStamp(this.admins, user);
     const created = await this.sequelize.transaction(async (t) => {
       const { table, hall } = await this.halls.lockTable(dto.table_id, t);
       await this.halls.assertFreeForStaff(table.id, at, t, {
@@ -521,7 +516,7 @@ export class ReservationsService {
   private async applyUpdate(
     id: number,
     dto: UpdateReservationDto,
-    staff: ReservationStaff,
+    staff: StaffStamp,
     t: Transaction,
   ) {
     const r = await this.repo.findByPk(id, {
@@ -569,7 +564,7 @@ export class ReservationsService {
   async update(id: number, dto: UpdateReservationDto, user: AuthUser) {
     const before = await this.repo.findByPk(id);
     if (!before) throw new NotFoundException('Bron topilmadi');
-    const staff = await this.staffStamp(user);
+    const staff = await staffStamp(this.admins, user);
     const r = await this.sequelize.transaction((t) =>
       this.applyUpdate(id, dto, staff, t),
     );

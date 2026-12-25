@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { SequelizeModule } from '@nestjs/sequelize';
+import { OrderingModule } from '../ordering/ordering.module';
 import { Menu } from '../menu/models/menu.model';
 import { DispatchService } from './dispatch.service';
 import { OrderDispatch } from './models/order-dispatch.model';
@@ -13,6 +14,7 @@ import { TezYetkazSyncService } from './tez-yetkaz-sync.service';
 
 @Module({
   imports: [
+    OrderingModule,
     SequelizeModule.forFeature([
       Order,
       OrderItem,

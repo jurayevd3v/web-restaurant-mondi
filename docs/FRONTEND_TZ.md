@@ -6,6 +6,11 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-25: favqulodda to'xtatish
+
+- [ ] Panel: «Qabul qilish» bo'limi — yetkazib berish, olib ketish, kafe ichida va stol band qilish uchun 4 ta alohida yoqish-o'chirish tugmasi (B10).
+- [ ] Sayt: to'xtatilgan xizmat o'chiq holda va sababi bilan ko'rinsin (A8).
+
 ## 2026-12-25: stolni kim band qilgani, izoh va baho
 
 - [ ] Panel: bron kartochkasi va zal rejasida bron qayerdan kelgani va kim band qilgani ko'rinsin (B4, «Kim band qilgan»).
@@ -459,6 +464,24 @@ Yangi sahifa: `/{til}/profile` (kirgan mijoz uchun). Bo'limlar: «Ma'lumotlarim�
 
 Qayerda: buyurtma «Yetkazildi / Topshirildi» bo'lganda kuzatish sahifasida **«Bizni baholang»** (5 yulduz va matn) va sayt pastida havola. Yuborilgach «Rahmat!» deb yozing va shu buyurtma uchun qayta so'ramang (`localStorage`). Izoh buyurtmaga bog'lanmaydi va saytda ommaga ko'rsatilmaydi — faqat panelda. 429 da biroz kutishni so'rang.
 
+## A8. To'xtatilgan xizmatlar
+
+Kafe favqulodda holatda (gaz, chiroq, oshxona band) istalgan xizmatni vaqtincha to'xtatadi. `GET /ordering` — ochiq, token kerak emas:
+
+```json
+{ "delivery": { "is_open": false, "reopen_at": "2026-12-25T18:00:00.000Z", "message_uz": "Kuryerlar band", "message_ru": "Курьеры заняты" },
+  "pickup":   { "is_open": true, "reopen_at": null, "message_uz": null, "message_ru": null },
+  "dine_in":  { "is_open": true, "reopen_at": null, "message_uz": null, "message_ru": null },
+  "booking":  { "is_open": true, "reopen_at": null, "message_uz": null, "message_ru": null } }
+```
+
+- Savat, buyurtma va bron sahifasi ochilganda so'rang, sahifa ochiq turganda har 60 soniyada va oynaga qaytilganda yangilang. Javobni build paytida yoki uzoq muddat keshlamang.
+- `is_open: false` bo'lgan buyurtma turi — kulrang, tanlab bo'lmaydi, ostida xabar. Xabar `null` bo'lsa: «Vaqtincha to'xtatilgan» / «Временно недоступно». `reopen_at` bo'lsa: «Soat 23:00 da ochiladi» (Toshkent vaqti).
+- `delivery`, `pickup`, `dine_in` uchtasi ham yopiq bo'lsa — savatda «Hozir buyurtma qabul qilinmayapti», yuborish tugmasi o'chiq. Menyu ko'rinaveradi.
+- `booking` yopiq bo'lsa — bron tugmasi o'chiq. Bron bilan birga olinadigan taomlar `dine_in` ga emas, `booking` ga bog'liq.
+- Mijoz formani to'ldirayotganda yopilsa, `POST /orders` va `POST /reservations` **400**, `error: "OrderingClosed"` qaytaradi. `message` ni ko'rsating (o'zbekcha; ruscha sahifada `GET /ordering` dagi `message_ru`), savatni tozalamang, `GET /ordering` ni qayta so'rang.
+- `GET /ordering` ishlamasa — hammasi ochiq deb hisoblang, yakuniy tekshiruv serverda.
+
 ---
 
 # B. Xodimlar paneli
@@ -520,7 +543,7 @@ Kod 5 daqiqa, bitta kirish urinishi ko'pi bilan 15 daqiqa amal qiladi; 5 ta noto
 |---|---|
 | `SUPER_ADMIN` | Hammasi |
 | `ADMIN` | Menyu, kategoriya, fon, xodimlar (ofitsiantlar), izohlar, buyurtmalar, bronlar, mijozlar, hisobot, foydalanuvchilar (faqat operator) |
-| `OPERATOR` | Buyurtmalar, bronlar, mijozlar ro'yxati |
+| `OPERATOR` | Buyurtmalar, bronlar, mijozlar ro'yxati, qabul qilishni to'xtatish |
 
 Ruxsat backendda tekshiriladi; panelda faqat keraksiz bo'limlarni yashirasiz.
 
@@ -793,6 +816,7 @@ Logout paytida `socket.disconnect()` chaqiring. Token yangilansa (qayta login), 
 | `order:updated` | Buyurtma o'zgardi: holat, Tez Yetkaz, yetkazish narxi, to'lov, bekor qilish |
 | `reservation:new` | Yangi bron (ovozli signal) |
 | `reservation:updated` | Bron holati o'zgardi |
+| `ordering:updated` | Xizmat to'xtatildi yoki ochildi (B10) |
 
 Buyurtma hodisasining tanasi:
 
@@ -876,6 +900,24 @@ Tepada o'rtacha baho va soni, 1–5 baholar taqsimoti, pastda ro'yxat. Odatda «
 Ofitsiant qo'shilsa yoki o'chirilsa, planshetdagi «Ofitsiantni tanlang» ro'yxati ham shunga qarab o'zgaradi. Bu ro'yxat panelga kiradigan xodimlardan (B2) alohida.
 
 **Tartib:** izohlar eskisidan yangisiga keladi — ekranda teskarisini ko'rsating.
+
+## B10. Qabul qilishni to'xtatish (OPERATOR, ADMIN, SUPER_ADMIN)
+
+4 ta alohida tugma: **Yetkazib berish** (`delivery`), **Olib ketish** (`pickup`), **Kafe ichida** (`dine_in`), **Stol band qilish** (`booking`). Buyurtmalar ekranidan bir bosishda ochiladigan joyda tursin.
+
+- `GET /staff/ordering` — A8 dagi javob, har bir xizmatda qo'shimcha `updated_by: { id, name, role } | null` va `updated_at`.
+- `PATCH /staff/ordering` — faqat o'zgarayotgan xizmatni yuboring, qolganlari o'zgarmaydi. Javob — yangi to'liq holat.
+
+```json
+{ "delivery": { "is_open": false, "reopen_at": "2026-12-25T23:00:00+05:00", "message_uz": "Kuryerlar band", "message_ru": "Курьеры заняты" } }
+```
+
+Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttasini bitta so'rovda yuboring.
+
+- O'chirishda oyna: **qancha vaqtga** — 30 daqiqa, 1 soat, 2 soat, «O'zim ochguncha» (`reopen_at` yuborilmaydi) va ixtiyoriy sabab (200 belgigacha, uz/ru). `reopen_at` kelajakda va 30 kundan oshmasligi kerak, vaqti kelganda xizmat o'zi ochiladi.
+- Yopiq xizmat qizil, ostida: «To'xtatdi: Nodira, 21:40. 23:00 da ochiladi». Bittasi yopiq bo'lsa ham panel tepasida doimiy ogohlantirish: «Yetkazib berish to'xtatilgan» va «Ochish» tugmasi — unutilib qolmasin.
+- Bu faqat **saytdan keladigan yangi** buyurtma va bronlarni to'xtatadi. Qabul qilinganlari davom etadi, operator stolni qo'lda band qila oladi (B4).
+- Socket: `ordering:updated` (bo'sh obyekt) kelganda `GET /staff/ordering` ni qayta so'rang. Vaqti kelib o'zi ochilganda signal kelmaydi, `reopen_at` da qayta so'rang.
 
 ---
 

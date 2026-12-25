@@ -59,6 +59,11 @@ export class RealtimeService {
     this.gateway.emit(ROOM_ORDERS, 'hall:updated', { hall_id: hallId });
   }
 
+  /** Yetkazish, olib ketish, zal yoki bron qabul qilish yopildi/ochildi. */
+  ordering() {
+    this.gateway.emit(ROOM_ORDERS, 'ordering:updated', {});
+  }
+
   reservation(
     event: 'reservation:new' | 'reservation:updated',
     r: ReservationLike,

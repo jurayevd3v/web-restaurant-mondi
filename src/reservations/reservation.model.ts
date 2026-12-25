@@ -6,6 +6,7 @@ import {
   Model,
   Table,
 } from 'sequelize-typescript';
+import { StaffStamp } from '../admin/staff-stamp';
 import { Customer } from '../customer/models/customer.model';
 import { HallItem } from '../halls/hall.model';
 
@@ -22,13 +23,6 @@ export const ReservationStatus = {
   NO_SHOW: 'no_show',
 } as const;
 export const RESERVATION_STATUSES = Object.values(ReservationStatus);
-
-/** Amalni bajargan xodim: akkaunt keyin o'zgarsa ham o'sha paytdagi ism va rol qoladi. */
-export interface ReservationStaff {
-  id: number;
-  name: string;
-  role: string;
-}
 
 @Table({
   tableName: 'reservations',
@@ -86,11 +80,11 @@ export class Reservation extends Model<Reservation, Record<string, unknown>> {
 
   /** Bronni qo'lda qo'shgan xodim; saytdan kelgan bronda null. */
   @Column({ type: DataType.JSONB, allowNull: true })
-  created_by: ReservationStaff | null;
+  created_by: StaffStamp | null;
 
   /** Mehmonni stolga o'tqazgan xodim. */
   @Column({ type: DataType.JSONB, allowNull: true })
-  seated_by: ReservationStaff | null;
+  seated_by: StaffStamp | null;
 
   /** Oldindan buyurtma qilingan taomlar (orders.id). */
   @Column({ type: DataType.INTEGER, allowNull: true })
