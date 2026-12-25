@@ -504,7 +504,7 @@ Faqat saytda. `/panel` sahifalarida **yubormang**. Telefon, ism, manzil va qidir
   "session_id": "b1d9a2f4-55c3-4c0b-8a0e-6f1f7f0c9e22",
   "device": "mobile",
   "lang": "uz",
-  "events": [ { "type": "page" }, { "type": "dish", "menu_id": 280 } ]
+  "events": [ { "type": "page" }, { "type": "dish", "menu_id": 314 } ]
 }
 ```
 
@@ -766,7 +766,7 @@ Sanalar yuqoridagi hisobot bilan bir xil ishlaydi. `type` ixtiyoriy: `delivery`,
 | `previous` | Xuddi shu uzunlikdagi oldingi davr. Har raqam yonida ↑/↓ foiz. Oldingisi 0 bo'lsa foiz ko'rsatmang |
 | `daily` | Grafik: ustun — `items_revenue`, ustiga bosilganda buyurtmalar soni. Buyurtmasiz kunlar ham keladi |
 | `hours`, `weekdays` | «Qachon ko'p buyurtma tushadi». Doim 24 va 7 ta qator, `weekday`: 1 — dushanba, 7 — yakshanba |
-| `top_dishes` | Jadval, 20 tagacha, soni bo'yicha tartiblangan. `menu_id: null` — menyudan o'chirilgan taom, rasmsiz ko'rsating |
+| `top_dishes` | Jadval, 20 tagacha, soni bo'yicha tartiblangan. `menu_id` `null` bo'lishi yoki hozirgi menyuda topilmasligi mumkin (taom o'chirilgan): `name` ni rasmsiz ko'rsating |
 | `speed` | «Buyurtma tezligi», pastdagi jadval |
 | `customers` | «Yangi» va «Qaytgan» mijozlar |
 
@@ -1089,7 +1089,7 @@ Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttas
   ],
   "daily": [ { "date": "2026-12-01", "visitors": 80, "sessions": 95, "order_sessions": 3 } ],
   "hours": [ { "hour": 0, "sessions": 4 } ],
-  "dishes": [ { "menu_id": 280, "name": "Фондю с вафлями", "views": 124, "carts": 0, "cart_percent": 0, "attention": true } ],
+  "dishes": [ { "menu_id": 314, "name": "Фондю с вафлями", "views": 124, "carts": 0, "cart_percent": 0, "attention": true } ],
   "devices": [ { "device": "mobile", "sessions": 474 }, { "device": "tablet", "sessions": 0 }, { "device": "desktop", "sessions": 266 } ],
   "langs": [ { "lang": "uz", "sessions": 700 }, { "lang": "ru", "sessions": 40 } ]
 }
