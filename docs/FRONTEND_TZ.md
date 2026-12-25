@@ -9,7 +9,7 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 ## 2026-12-25: stolni kim band qilgani, izoh va baho
 
 - [ ] Panel: bron kartochkasi va zal rejasida bron qayerdan kelgani va kim band qilgani ko'rinsin (B4, «Kim band qilgan»).
-- [ ] Sayt: izoh va baho qoldirish (A7). Panel: izohlar bo'limi (B9). Backend tayyor, frontendda hali yo'q.
+- [ ] Sayt: izoh va baho qoldirish (A7). Panel: baholar va ofitsiantlar bo'limi (B9). Backend tayyor, planshet ilovasidan baholar tushyapti, sayt va panelda hali yo'q.
 
 ## 2026-12-25: Tez Yetkaz API si ulandi
 
@@ -849,7 +849,11 @@ Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniya
 
 ---
 
-## B9. Izohlar va baholar (ADMIN, SUPER_ADMIN)
+## B9. Baholar va ofitsiantlar (ADMIN, SUPER_ADMIN)
+
+Mehmonlar planshet ilovasidagi «Baho berish» oynasida **kafeni** («Fikr bildirish») yoki **ofitsiantni** («Ofitsiantni baholash») baholaydi. Baholar serverda yig'ilyapti, panelda ularni ko'rsatadigan bo'lim kerak. Operatorga 403 qaytadi, bo'limni unga ko'rsatmang.
+
+**1-tab: Kafe haqida fikrlar**
 
 - `GET /comments/comment` — barchasi. Davr bo'yicha: `/comments/comment-day/2026-12-25`, `/comments/comment-week/2026-12-25`, `/comments/comment-month/2026-12`, `/comments/comment-year/2026`.
 - `DELETE /comments/{id}` — o'chirish (tasdiq so'rang).
@@ -859,7 +863,19 @@ Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniya
   "comments": [{ "id": 1, "target_type": "restaurant", "target_id": null, "full_name": "Ali", "comment": "Juda mazali", "rating": 5, "createdAt": "..." }] }
 ```
 
-Tepada o'rtacha baho va soni, pastda ro'yxat. Javob eskisidan yangisiga tartiblangan — ekranda teskarisini ko'rsating. Izoh matnini oddiy matn sifatida chiqaring (HTML emas). Operatorga 403 qaytadi — bo'limni unga ko'rsatmang.
+Tepada o'rtacha baho va soni, 1–5 baholar taqsimoti, pastda ro'yxat. Odatda «Bu oy» ochilsin. `comment` bo'sh bo'lishi mumkin — faqat bahoni ko'rsating. `full_name` bo'sh yoki `Anonymous` bo'lsa — «Ismsiz mehmon». Izoh matnini oddiy matn sifatida chiqaring (HTML emas).
+
+**2-tab: Ofitsiantlar**
+
+- `GET /employee` — hammasi, `totalComments` va `avgRating` (butun davr) bilan.
+- `GET /employee/day/{YYYY-MM-DD}`, `/employee/week/{YYYY-MM-DD}`, `/employee/month/{YYYY-MM}`, `/employee/year/{YYYY}` — faqat shu davrda baho olganlar.
+- `GET /comments/employee/{id}` — bitta ofitsiantga yozilgan fikrlar. Davr bilan: `/comments/employee-day/{id}/{kun}`, `employee-week`, `employee-month/{id}/{oy}`, `employee-year`. Javob 1-tabdagidek.
+- `POST /employee` — `{ "full_name": "Daler", "phone_number": "+998901234567", "role": "ofitsiant", "birthday"?: "2000-01-31" }`. `PUT /employee/{id}` — shu maydonlardan keraklisi.
+- `DELETE /employee/{id}` — **ofitsiant bilan birga uning barcha baholari ham o'chadi**, tasdiq oynasida shuni yozing.
+
+Ofitsiant qo'shilsa yoki o'chirilsa, planshetdagi «Ofitsiantni tanlang» ro'yxati ham shunga qarab o'zgaradi. Bu ro'yxat panelga kiradigan xodimlardan (B2) alohida.
+
+**Tartib:** izohlar eskisidan yangisiga keladi — ekranda teskarisini ko'rsating.
 
 ---
 

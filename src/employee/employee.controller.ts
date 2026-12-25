@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ALL_ADMIN_ROLES } from '../admin/admin-roles';
 import {
   dayRange,
   monthRange,
@@ -25,7 +26,8 @@ import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { EmployeeService } from './employee.service';
 
-const isAdmin = (user?: AuthUser) => user?.role === 'ADMIN';
+const isAdmin = (user?: AuthUser) =>
+  !!user && ALL_ADMIN_ROLES.includes(user.role);
 
 @ApiTags('Employee')
 @Controller('employee')
