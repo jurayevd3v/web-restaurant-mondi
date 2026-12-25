@@ -25,7 +25,6 @@ function assertConfig(config: ConfigService, isProd: boolean) {
   const access = config.get<string>('ACCESS_TOKEN_KEY') ?? '';
   const refresh = config.get<string>('REFRESH_TOKEN_KEY') ?? '';
   const customerKey = config.get<string>('CUSTOMER_TOKEN_KEY') ?? '';
-  const partnerToken = config.get<string>('PARTNER_TEZ_YETKAZ_TOKEN') ?? '';
   const rootPassword = config.get<string>('SUPER_ADMIN_PASSWORD') ?? '';
   const problems: string[] = [];
   if (access.length < 32)
@@ -37,10 +36,6 @@ function assertConfig(config: ConfigService, isProd: boolean) {
   if (new Set([access, refresh, customerKey]).size < 3)
     problems.push(
       'ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY va CUSTOMER_TOKEN_KEY bir-biridan farq qilishi kerak',
-    );
-  if (partnerToken && partnerToken.length < 32)
-    problems.push(
-      "PARTNER_TEZ_YETKAZ_TOKEN kamida 32 belgi bo'lishi kerak (yoki bo'sh — API yopiq)",
     );
   if (isProd) {
     if (!config.get<string>('SUPER_ADMIN_PHONE') || !rootPassword)
@@ -76,6 +71,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log'],
     bodyParser: false,
+    rawBody: true, // Tez Yetkaz webhook imzosi xom tana bo'yicha tekshiriladi
   });
 
   const config = app.get(ConfigService);

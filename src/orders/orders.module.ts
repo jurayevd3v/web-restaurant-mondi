@@ -8,6 +8,8 @@ import { OrderStatusLog } from './models/order-status-log.model';
 import { Order } from './models/order.model';
 import { OrdersController, StaffOrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
+import { TezYetkazClient } from './tez-yetkaz.client';
+import { TezYetkazSyncService } from './tez-yetkaz-sync.service';
 
 @Module({
   imports: [
@@ -20,7 +22,12 @@ import { OrdersService } from './orders.service';
     ]),
   ],
   controllers: [OrdersController, StaffOrdersController],
-  providers: [OrdersService, DispatchService],
-  exports: [OrdersService, SequelizeModule],
+  providers: [
+    OrdersService,
+    DispatchService,
+    TezYetkazClient,
+    TezYetkazSyncService,
+  ],
+  exports: [OrdersService, TezYetkazSyncService, SequelizeModule],
 })
 export class OrdersModule {}

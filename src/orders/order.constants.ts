@@ -72,21 +72,36 @@ export function nextStatuses(status: string, type: string): string[] {
   }
 }
 
-/** Tez Yetkaz yubora oladigan holatlar, jarayon tartibida (oxirgisi — bekor qilish). */
+/** Tez Yetkazdan keladigan holatlar, jarayon tartibida. */
 const PARTNER_FLOW: string[] = [
   OrderStatus.PREPARING,
   OrderStatus.READY,
   OrderStatus.ON_THE_WAY,
   OrderStatus.DELIVERED,
 ];
-export const PARTNER_STATUSES = [...PARTNER_FLOW, OrderStatus.CANCELLED];
 
-/** Hamkor oraliq holatni tashlab ketishi mumkin (preparing → on_the_way), lekin orqaga qaytara olmaydi. */
+/**
+ * Hamkor oraliq holatni tashlab ketishi mumkin (preparing → on_the_way). Orqaga faqat bitta
+ * yo'l bor: kuryer yo'lda almashtirilsa on_the_way → ready.
+ */
 export function partnerNextStatuses(status: string): string[] {
   const at = PARTNER_FLOW.indexOf(status);
   if (at === -1 || status === OrderStatus.DELIVERED) return [];
-  return [...PARTNER_FLOW.slice(at + 1), OrderStatus.CANCELLED];
+  return [
+    ...PARTNER_FLOW.slice(at + 1),
+    ...(status === OrderStatus.ON_THE_WAY ? [OrderStatus.READY] : []),
+    OrderStatus.CANCELLED,
+  ];
 }
+
+/** Mijozga ko'rinadigan kuryer bosqichi. */
+export const DELIVERY_LABEL_UZ: Record<string, string> = {
+  new: 'Kuryer kutilmoqda',
+  assigned: "Kuryer restoranga yo'lda",
+  onway: "Kuryer sizga yo'lda",
+  delivered: 'Yetkazildi',
+  cancelled: 'Bekor qilindi',
+};
 
 export const STATUS_LABEL_UZ: Record<string, string> = {
   pending: 'Kutilmoqda',

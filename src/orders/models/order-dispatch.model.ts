@@ -67,13 +67,29 @@ export class OrderDispatch extends Model<
   @Column({ type: DataType.STRING(20), allowNull: true })
   cancel_state: string | null;
 
+  /** Tez Yetkazdagi holat: new | assigned | onway | delivered | cancelled. */
+  @Column({ type: DataType.STRING(20), allowNull: true })
+  partner_status: string | null;
+
+  /** Oxirgi qabul qilingan hodisa vaqti (ularning soati) — eskirgani yangisini bosmasligi uchun. */
+  @Column({ type: DataType.DATE, allowNull: true })
+  partner_event_at: Date | null;
+
+  /** Taxminan necha daqiqada yetib borishi. */
+  @Column({ type: DataType.INTEGER, allowNull: true })
+  eta_min: number | null;
+
+  /** Holat oxirgi marta GET bilan tekshirilgan vaqt. */
+  @Column({ type: DataType.DATE, allowNull: true })
+  last_checked_at: Date | null;
+
   @Column({ type: DataType.STRING(100), allowNull: true })
   courier_name: string | null;
 
   @Column({ type: DataType.STRING(20), allowNull: true })
   courier_phone: string | null;
 
-  /** Tez Yetkaz oxirgi marta holat yuborgan vaqt. */
+  /** Tez Yetkaz oxirgi marta webhook yuborgan vaqt. */
   @Column({ type: DataType.DATE, allowNull: true })
   last_callback_at: Date | null;
 }

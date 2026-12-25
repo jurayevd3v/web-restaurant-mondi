@@ -176,3 +176,15 @@ export class CancelOrderDto {
   @MaxLength(255)
   reason?: string;
 }
+
+export class DeliveryQuoteDto {
+  @ApiProperty({ example: 40.4897 })
+  @Type(() => Number)
+  @IsLatitude()
+  lat: number;
+
+  @ApiProperty({ example: 68.7842 })
+  @Type(() => Number)
+  @IsLongitude()
+  lng: number;
+}

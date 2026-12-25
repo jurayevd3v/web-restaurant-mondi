@@ -36,12 +36,14 @@ import {
   UpdateOrderStatusDto,
 } from './dto/order.dto';
 import { DispatchService } from './dispatch.service';
+import { Quote, TezYetkazClient, TyStatus } from './tez-yetkaz.client';
 import { DispatchStatus, OrderDispatch } from './models/order-dispatch.model';
 import { OrderItem } from './models/order-item.model';
 import { OrderStatusLog } from './models/order-status-log.model';
 import { Order } from './models/order.model';
 import {
   ACTIVE_STATUSES,
+  DELIVERY_LABEL_UZ,
   nextStatuses,
   ONLINE_METHODS,
   ORDER_STATUSES,
@@ -49,6 +51,7 @@ import {
   OrderStatus,
   OrderType,
   partnerNextStatuses,
+  PaymentMethod,
   PaymentStatus,
   STATUS_LABEL_UZ,
 } from './order.constants';
@@ -57,6 +60,8 @@ const STAFF_PAGE_SIZE = 20;
 const MAX_ACTIVE_PER_CUSTOMER = 3;
 const MAX_ORDER_TOTAL = 50_000_000;
 const MIN_SCHEDULE_AHEAD_MS = 20 * 60_000;
+/** Tez Yetkaz narxni bermay qolsa: ularning 7 km gacha bo'lgan narxi. */
+const FALLBACK_DELIVERY_FEE = 15_000;
 const MAX_SCHEDULE_AHEAD_MS = 7 * 24 * 60 * 60_000;
 
 interface Actor {
@@ -92,6 +97,7 @@ export class OrdersService {
     private readonly telegram: TelegramService,
     private readonly realtime: RealtimeService,
     private readonly dispatch: DispatchService,
+    private readonly tezYetkaz: TezYetkazClient,
     private readonly config: ConfigService,
   ) {}
 
@@ -185,6 +191,49 @@ export class OrdersService {
     }
   }
 
+  /** Tez Yetkaz ulangan bo'lsa kuryer faqat naqd oladi — «kuryerga karta» usuli yo'q. */
+  private assertDeliveryPayment(type: string, method: string) {
+    if (
+      type === OrderType.DELIVERY &&
+      method === PaymentMethod.CARD_ON_DELIVERY &&
+      this.tezYetkaz.enabled
+    ) {
+      throw new BadRequestException(
+        "Yetkazib berishda kuryerga karta bilan to'lab bo'lmaydi. Naqd yoki onlayn to'lovni tanlang.",
+      );
+    }
+  }
+
+  /** Yetkazish haqini Tez Yetkaz belgilaydi; ulanmagan bo'lsa — DELIVERY_FEE. */
+  private async deliveryQuote(
+    lat: number,
+    lng: number,
+  ): Promise<Quote & { exact: boolean }> {
+    const quote = await this.tezYetkaz.quote(lat, lng);
+    if (quote) return { ...quote, exact: true };
+    const fixed = Math.max(0, Math.trunc(this.num('DELIVERY_FEE', 0)));
+    const enabled = this.tezYetkaz.enabled;
+    return {
+      distance_km: null,
+      eta_min: null,
+      delivery_fee: enabled ? fixed || FALLBACK_DELIVERY_FEE : fixed,
+      exact: !enabled,
+    };
+  }
+
+  /** Savatda ko'rsatish uchun yetkazish narxi va shu buyurtmada mumkin bo'lgan to'lov usullari. */
+  async quoteForSite(lat: number, lng: number) {
+    this.assertDeliveryZone(lat, lng);
+    return {
+      ...(await this.deliveryQuote(lat, lng)),
+      payment_methods: Object.values(PaymentMethod).filter((m) =>
+        ONLINE_METHODS.includes(m)
+          ? isProviderEnabled(this.config, m)
+          : m === PaymentMethod.CASH || !this.tezYetkaz.enabled,
+      ),
+    };
+  }
+
   private async log(
     order: Order,
     actor: Actor,
@@ -227,6 +276,7 @@ export class OrdersService {
         "Bu to'lov usuli hozircha ulanmagan. Boshqa usulni tanlang.",
       );
     }
+    this.assertDeliveryPayment(dto.type, dto.payment_method);
     const scheduledAt = opts.skipSchedule
       ? dto.scheduled_at
         ? new Date(dto.scheduled_at)
@@ -262,12 +312,13 @@ export class OrdersService {
       );
     }
 
+    const deliveryFee = place
+      ? (await this.deliveryQuote(place.lat, place.lng)).delivery_fee
+      : 0;
+
     const run = async (t: Transaction) => {
       const priced = await this.priceItems(dto.items, t);
       const itemsTotal = priced.reduce((s, i) => s + i.price * i.quantity, 0);
-      const deliveryFee = delivery
-        ? Math.max(0, Math.trunc(this.num('DELIVERY_FEE', 0)))
-        : 0;
       const total = itemsTotal + deliveryFee;
       if (total > MAX_ORDER_TOTAL) {
         throw new BadRequestException(
@@ -375,12 +426,21 @@ export class OrdersService {
         order.status === OrderStatus.PENDING &&
         order.payment_status === PaymentStatus.UNPAID,
       courier:
-        order.status === OrderStatus.ON_THE_WAY && order.dispatch?.courier_name
+        ACTIVE_STATUSES.includes(order.status) && order.dispatch?.courier_name
           ? {
               name: order.dispatch.courier_name,
               phone: order.dispatch.courier_phone,
             }
           : null,
+      delivery: order.dispatch?.partner_status
+        ? {
+            status: order.dispatch.partner_status,
+            label: DELIVERY_LABEL_UZ[order.dispatch.partner_status],
+            eta_min: ACTIVE_STATUSES.includes(order.status)
+              ? order.dispatch.eta_min
+              : null,
+          }
+        : null,
       cancel_reason: order.cancel_reason,
       createdAt: order.createdAt,
     };
@@ -398,6 +458,8 @@ export class OrdersService {
         'last_error',
         'external_id',
         'cancel_state',
+        'partner_status',
+        'eta_min',
         'courier_name',
         'courier_phone',
         'last_callback_at',
@@ -566,6 +628,7 @@ export class OrdersService {
           "To'langan buyurtmaning to'lov usulini o'zgartirib bo'lmaydi",
         );
       }
+      this.assertDeliveryPayment(order.type, dto.payment_method);
       changes.payment_method = dto.payment_method;
       notes.push(`to'lov: ${order.payment_method} → ${dto.payment_method}`);
     }
@@ -581,6 +644,11 @@ export class OrdersService {
       if (order.payment_status !== PaymentStatus.UNPAID) {
         throw new BadRequestException(
           "To'langan buyurtma summasini o'zgartirib bo'lmaydi",
+        );
+      }
+      if (this.tezYetkaz.enabled) {
+        throw new BadRequestException(
+          'Yetkazish narxini Tez Yetkaz masofaga qarab belgilaydi',
         );
       }
       changes.delivery_fee = dto.delivery_fee;
@@ -668,6 +736,9 @@ export class OrdersService {
       );
     }
 
+    if (status === OrderStatus.PREPARING)
+      this.assertDeliveryPayment(order.type, order.payment_method);
+
     const changes: Partial<Order> = { status };
     if (status === OrderStatus.CANCELLED) {
       changes.cancel_reason = note?.trim() || null;
@@ -702,7 +773,7 @@ export class OrdersService {
         );
       Object.assign(order, changes);
       await this.log(order, actor, note, t);
-      if (confirmedDelivery) await this.dispatch.enqueue(order.id, t);
+      if (confirmedDelivery) await this.dispatch.enqueue(order, t);
     });
     if (confirmedDelivery) this.dispatch.kick();
     this.logger.log(
@@ -776,7 +847,8 @@ export class OrdersService {
           : 'Buyurtma yuborilmoqda',
       );
     }
-    await this.dispatch.enqueue(id);
+    this.assertDeliveryPayment(order.type, order.payment_method);
+    await this.dispatch.enqueue(order);
     await this.log(
       order,
       { type: 'staff', id: actor.id },
@@ -786,48 +858,80 @@ export class OrdersService {
     return this.getForStaff(id);
   }
 
-  /** Tez Yetkazdan kelgan holat. Takror va kechikkan xabar xato emas. */
-  async partnerStatus(
+  /**
+   * Tez Yetkazdagi holat (webhook yoki GET). Takror va eskirgan xabar xato emas.
+   * `new` va `assigned` buyurtma holatini o'zgartirmaydi — faqat kuryer ma'lumotini.
+   */
+  async applyPartnerState(
     id: number,
-    dto: {
-      status: string;
-      courier_name?: string;
-      courier_phone?: string;
-      reason?: string;
+    state: {
+      status: TyStatus;
+      at: Date;
+      courier: { name: string; phone: string | null } | null;
+      eta_min?: number | null;
+      reason?: string | null;
+      webhook: boolean;
     },
   ) {
     const order = await this.orders.findByPk(id, {
       include: [{ model: OrderDispatch }],
     });
-    // Faqat ularga yuborilgan (yoki yuborishga urinilgan) buyurtma ko'rinadi
-    if (!order?.dispatch?.attempts)
-      throw new NotFoundException('Buyurtma topilmadi');
-
-    const finished = !ACTIVE_STATUSES.includes(order.status);
-    if (finished && order.status !== dto.status) {
-      throw new ConflictException(
-        `Buyurtma yakunlangan: ${STATUS_LABEL_UZ[order.status]}`,
-      );
+    const row = order?.dispatch;
+    // Faqat ularga yuborilgan (yoki yuborishga urinilgan) buyurtma
+    if (!row?.attempts) throw new NotFoundException('Buyurtma topilmadi');
+    const seen = state.webhook
+      ? { last_callback_at: new Date() }
+      : { last_checked_at: new Date() };
+    if (row.partner_event_at && state.at < row.partner_event_at) {
+      await row.update(seen);
+      return { order_id: order.id, status: order.status, applied: false };
     }
-    const courier: Record<string, unknown> = { last_callback_at: new Date() };
-    if (dto.courier_name) courier.courier_name = dto.courier_name.trim();
-    if (dto.courier_phone) courier.courier_phone = dto.courier_phone;
-    await order.dispatch.update(courier);
 
-    const applied = partnerNextStatuses(order.status).includes(dto.status);
+    const target = {
+      onway: OrderStatus.ON_THE_WAY,
+      delivered: OrderStatus.DELIVERED,
+      cancelled: OrderStatus.CANCELLED,
+    }[state.status as string];
+    // Kuryer yo'lda almashtirildi. Xodim qo'lda qo'ygan «yo'lda» bunga kirmaydi
+    const reverted =
+      !target &&
+      order.status === OrderStatus.ON_THE_WAY &&
+      row.partner_status === 'onway';
+    const next = reverted ? OrderStatus.READY : target;
+    const applied =
+      !!next &&
+      next !== order.status &&
+      partnerNextStatuses(order.status).includes(next);
     if (applied) {
       await this.transition(
         order,
-        dto.status,
+        next,
         { type: 'partner' },
-        dto.reason ??
-          (dto.status === OrderStatus.CANCELLED
-            ? 'Tez Yetkaz bekor qildi'
-            : null),
+        next === OrderStatus.CANCELLED
+          ? (state.reason?.trim() || 'Tez Yetkaz bekor qildi').slice(0, 255)
+          : reverted
+            ? 'Kuryer almashtirilmoqda'
+            : null,
       );
-    } else if (dto.courier_name || dto.courier_phone) {
-      this.realtime.order('order:updated', order, 'courier');
     }
+
+    const changed =
+      row.partner_status !== state.status ||
+      row.courier_name !== (state.courier?.name ?? null) ||
+      row.courier_phone !== (state.courier?.phone ?? null);
+    await row.update({
+      ...seen,
+      partner_status: state.status,
+      partner_event_at: state.at,
+      courier_name: state.courier?.name ?? null,
+      courier_phone: state.courier?.phone ?? null,
+      ...(state.eta_min !== undefined
+        ? { eta_min: state.eta_min }
+        : changed
+          ? { eta_min: null }
+          : {}),
+    });
+    if (changed) this.realtime.order('order:updated', order, 'courier');
     return { order_id: order.id, status: order.status, applied };
   }
 

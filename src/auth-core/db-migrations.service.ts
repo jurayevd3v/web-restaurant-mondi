@@ -19,6 +19,11 @@ const STATEMENTS = [
   `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "table_id" INTEGER REFERENCES "hall_items" ("id") ON DELETE SET NULL ON UPDATE CASCADE`,
   `CREATE INDEX IF NOT EXISTS "reservations_table_id_reserved_at" ON "reservations" ("table_id", "reserved_at")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "halls_name_lower_uidx" ON "halls" (lower("name"))`,
+  // Tez Yetkaz holati (webhook va GET /orders/{external_id})
+  `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_status" VARCHAR(20)`,
+  `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_event_at" TIMESTAMP WITH TIME ZONE`,
+  `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "eta_min" INTEGER`,
+  `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "last_checked_at" TIMESTAMP WITH TIME ZONE`,
   // Kuryer roli bekor qilingan (yetkazish Tez Yetkazda): eski akkauntlar o'chirilmaydi, faqat yopiladi
   `UPDATE "admin" SET "is_active" = false, "token_version" = "token_version" + 1 WHERE "role" = 'COURIER' AND "is_active"`,
   `CREATE INDEX IF NOT EXISTS "menu_category_id_idx" ON "menu" ("category_id")`,

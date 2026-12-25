@@ -6,6 +6,20 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-25: Tez Yetkaz API si ulandi
+
+**Sayt:**
+
+- [ ] Savatda manzil tanlangach `GET /orders/delivery-quote` bilan yetkazish narxini ko'rsating (A2).
+- [ ] Yetkazib berishda to'lov usullarini shu javobdagi `payment_methods` dan oling: Tez Yetkaz ulangach «kuryerga karta» bo'lmaydi.
+- [ ] Kuzatish sahifasida kuryer bosqichi — yangi `delivery` obyekti. `courier` endi `on_the_way` dan oldin ham kelishi mumkin (A3).
+
+**Panel:**
+
+- [ ] `dispatch.partner_status` va `eta_min` ni ko'rsating (B6).
+- [ ] `queued` va `attempts: 0`, `next_attempt_at` kelajakda bo'lsa — «Soat 18:15 da yuboriladi» (belgilangan vaqtli buyurtma).
+- [ ] Yetkazish narxini tahrirlash: Tez Yetkaz ulangach 400 qaytadi, xabarini ko'rsating.
+
 ## 2026-12-22: super admin kirishi Telegram kod bilan
 
 - [ ] Login sahifasida ikkinchi qadam — «Telegram kodi» oynasi (B1). Faqat `SUPER_ADMIN` uchun chiqadi, qolgan rollar avvalgidek parol bilan kiradi.
@@ -184,6 +198,18 @@ Javob:
 
 **Xaritadan joy tanlash.** Yangi manzilda yozma manzildan tashqari `lat`/`lng` majburiy. Formaga xarita qo'shing (Yandex Maps yoki Leaflet): mijoz nuqtani qo'yadi yoki «Mening joylashuvim» tugmasi bilan `navigator.geolocation` dan oladi. Kafedan 20 km dan uzoq nuqta rad etiladi (400).
 
+**Yetkazish narxi.** Manzil tanlangach (tokensiz ishlaydi):
+
+`GET /orders/delivery-quote?lat=40.4897&lng=68.7842`
+
+```json
+{ "distance_km": 3.2, "delivery_fee": 15000, "eta_min": 31, "exact": true, "payment_methods": ["cash", "payme"] }
+```
+
+- `exact: false` — narx taxminiy, oldiga «taxminan» deb yozing. `distance_km` va `eta_min` `null` bo'lishi mumkin.
+- `payment_methods` — yetkazib berishda faqat shu usullarni ko'rsating. `pickup` va `dine_in` da avvalgidek `GET /payments/methods`.
+- 400 — manzil hududdan tashqarida. Xaritani surganda emas, nuqta tanlangandan keyin so'rang: limit daqiqasiga 20 ta.
+
 **To'lov usullari.** Sahifa ochilganda `GET /payments/methods` so'rang:
 
 ```json
@@ -246,7 +272,10 @@ Yangi sahifa: `/{til}/order/{track_token}`.
 - Holatlar yo'li — `delivery`: `pending → preparing → ready → on_the_way → delivered`. `pickup` va `dine_in`: `pending → preparing → ready → delivered`. Istalgan bosqichda `cancelled` (sababi `cancel_reason` da).
 - Tayyor o'zbekcha matn `status_label` da; ruscha uchun `status` bo'yicha o'zingiz tarjima qiling.
 - `pending` — «Kafe buyurtmani tekshirmoqda», `preparing` — «Tasdiqlandi, tayyorlanmoqda».
-- `status = on_the_way` bo'lganda Tez Yetkaz kuryer ma'lumotini bergan bo'lsa `courier: { name, phone }` keladi. `courier` yoki `courier.phone` `null` bo'lishi mumkin — unda kuryer blokini yoki qo'ng'iroq tugmasini yashiring.
+- `courier: { name, phone }` — kuryer biriktirilgach keladi (`preparing` yoki `ready` da ham). `courier` yoki `courier.phone` `null` bo'lishi mumkin — unda kuryer blokini yoki qo'ng'iroq tugmasini yashiring. Kuryer almashtirilsa yana `null` bo'ladi.
+- `delivery` — kuryer bosqichi yoki `null`: `{ "status": "assigned", "label": "Kuryer restoranga yo'lda", "eta_min": 18 }`. `status`: `new` (kuryer kutilmoqda), `assigned`, `onway`, `delivered`, `cancelled`. `eta_min` `null` bo'lishi mumkin.
+- Kuryer yo'lda almashtirilsa holat `on_the_way` dan `ready` ga qaytishi mumkin.
+- Naqd buyurtmada yetkazish narxi tasdiqlashdan keyin aniqlashishi mumkin — `total` ni har safar javobdan oling.
 - `pay_url` bo'sh bo'lmasa — «To'lash» tugmasi. `payment_status = paid` — «To'landi».
 
 Holat o'zgarishi haqida mijozga Telegram bot ham xabar yuboradi.
@@ -432,7 +461,7 @@ Ruxsat backendda tekshiriladi; panelda faqat keraksiz bo'limlarni yashirasiz.
 - «Tasdiqlash» → `{ "status": "preparing" }`. Yetkazib berish buyurtmasi shu zahoti Tez Yetkazga avtomatik ketadi — alohida so'rov kerak emas.
 - «Rad etish» → `{ "status": "cancelled", "note": "Salat tugagan" }`. Sabab mijozga ko'rinadi, shuning uchun majburiy qilib so'rang.
 
-Yetkazib berishda keyingi holatlarni (`ready`, `on_the_way`, `delivered`) Tez Yetkaz o'zi yuboradi. Operator tugmalari ham ishlayveradi — ular holat yubormay qolsa qo'lda o'tkazish uchun; bu tugmalarni ikkinchi darajali qilib ko'rsating. `pickup` va `dine_in` da holatni avvalgidek operator o'zgartiradi.
+Yetkazib berishda `on_the_way` va `delivered` ni Tez Yetkaz o'zi yuboradi. `ready` ni ular yubormaydi, uni operator qo'yadi (ixtiyoriy). Operator tugmalari ham ishlayveradi — ular holat yubormay qolsa qo'lda o'tkazish uchun; bu tugmalarni ikkinchi darajali qilib ko'rsating. `pickup` va `dine_in` da holatni avvalgidek operator o'zgartiradi.
 
 Tavsiya: kanban ko'rinishi — ustunlar «Kutilmoqda», «Tayyorlanmoqda», «Tayyor», «Yo'lda».
 
@@ -450,8 +479,8 @@ Tugmalarni `allowed_statuses` bo'yicha chizing — ruxsat etilmagan o'tishga bac
 { "delivery_fee": 15000, "payment_method": "cash" }
 ```
 
-- `delivery_fee` — faqat to'lanmagan yetkazib berish buyurtmasida. `total` qayta hisoblanadi.
-- `payment_method` — onlayn to'lov amalga oshmasa naqdga o'tkazish (`cash` yoki `card_on_delivery`).
+- `delivery_fee` — faqat to'lanmagan yetkazib berish buyurtmasida. `total` qayta hisoblanadi. Tez Yetkaz ulangach narxni ular belgilaydi — 400.
+- `payment_method` — onlayn to'lov amalga oshmasa naqdga o'tkazish (`cash` yoki `card_on_delivery`; Tez Yetkaz ulangach yetkazib berishda faqat `cash`).
 - Yetkazib berish buyurtmasida ikkalasini ham **tasdiqlashdan oldin** o'zgartiring: Tez Yetkazga ketgan buyurtmada 400 qaytadi.
 
 **Onlayn to'lov:** `payme`/`click` buyurtmasi `payment_status = paid` bo'lmaguncha «Tayyorlanmoqda» ga o'tmaydi. Kartochkada «To'lov kutilmoqda» belgisini ko'rsating.
@@ -483,8 +512,10 @@ Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
   "next_attempt_at": "2026-12-21T14:20:01.000Z",
   "sent_at": "2026-12-21T14:20:01.120Z",
   "last_error": null,
-  "external_id": "TY-1001",
+  "external_id": "118452",
   "cancel_state": null,
+  "partner_status": "assigned",
+  "eta_min": 18,
   "courier_name": "Jasur",
   "courier_phone": "+998901234567",
   "last_callback_at": "2026-12-21T14:35:00.000Z"
@@ -498,6 +529,8 @@ Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
 | `failed` | «Yuborilmadi» + `last_error` | qizil | **bor** |
 | `not_configured` | «Tez Yetkaz ulanmagan — o'zingiz bog'laning» | kulrang | bor |
 | `cancelled` | «Yuborish bekor qilindi» | kulrang | yo'q |
+
+`partner_status` (Tez Yetkazdagi bosqich, `null` bo'lishi mumkin): `new` — «Kuryer kutilmoqda», `assigned` — «Kuryer kafega kelyapti», `onway` — «Mijozga yo'lda», `delivered`, `cancelled`.
 
 **Qayta yuborish:** `POST /staff/orders/{id}/dispatch` (tanasi bo'sh) → yangilangan buyurtma. Buyurtma `preparing` yoki `ready` bo'lishi kerak (aks holda 400); allaqachon yuborilgan yoki yuborilayotgan bo'lsa 409.
 

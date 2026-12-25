@@ -35,11 +35,11 @@ To'liq ro'yxat: `.env.example`. Productionda majburiy: `CUSTOMER_TOKEN_KEY`, `SU
 | Xodimlarga xabar | Botni xodimlar guruhiga qo'shing, guruh ID sini `TELEGRAM_ORDERS_CHAT_ID` ga yozing |
 | Payme | `PAYME_MERCHANT_ID`, `PAYME_KEY`. Payme kabinetida callback: `https://dev.mondicafe.uz/api/payments/payme`, hisob maydoni: `order_id` |
 | Click | `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY`. Prepare: `.../api/payments/click/prepare`, Complete: `.../api/payments/click/complete` |
-| Tez Yetkaz | `TEZ_YETKAZ_ORDER_URL`, `TEZ_YETKAZ_API_TOKEN` (ular beradi), `TEZ_YETKAZ_CANCEL_URL` (ixtiyoriy), `PARTNER_TEZ_YETKAZ_TOKEN` (biz beramiz, `openssl rand -hex 32`). Hujjat: `docs/TEZ_YETKAZ_API.md` |
+| Tez Yetkaz | `TEZ_YETKAZ_BASE_URL`, `TEZ_YETKAZ_API_KEY`, `TEZ_YETKAZ_WEBHOOK_SECRET` (uchalasini ular beradi). Ularga webhook manzili: `https://dev.mondicafe.uz/api/partners/tez-yetkaz/webhook`. Hujjat: `docs/TEZ_YETKAZ_API.md` |
 
 Har bir o'zgarishdan keyin: `pm2 restart root --update-env`.
 
-Hujjatlar: `docs/FRONTEND_TZ.md` (frontend uchun), `docs/TEZ_YETKAZ_API.md` (hamkor uchun).
+Hujjatlar: `docs/FRONTEND_TZ.md` (frontend uchun), `docs/TEZ_YETKAZ_API.md` (yetkazib berish).
 
 ## Real-time (Socket.IO)
 

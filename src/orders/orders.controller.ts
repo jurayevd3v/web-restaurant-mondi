@@ -23,6 +23,7 @@ import { AuthUser, CurrentUser } from '../decorators/current-user.decorator';
 import {
   CancelOrderDto,
   CreateOrderDto,
+  DeliveryQuoteDto,
   UpdateOrderDto,
   UpdateOrderStatusDto,
 } from './dto/order.dto';
@@ -51,6 +52,17 @@ export class OrdersController {
       message: 'Order created',
       order: await this.service.myOrder(order.id, customer),
     };
+  }
+
+  @ApiOperation({
+    summary: 'Yetkazish narxi (savat uchun, tokensiz)',
+    description:
+      "Narxni Tez Yetkaz masofaga qarab belgilaydi. `exact: false` — hozircha taxminiy. `payment_methods` — yetkazib berishda mumkin bo'lgan to'lov usullari.",
+  })
+  @Throttle({ long: { limit: 20, ttl: 60_000, blockDuration: 60_000 } })
+  @Get('delivery-quote')
+  quote(@Query() query: DeliveryQuoteDto) {
+    return this.service.quoteForSite(query.lat, query.lng);
   }
 
   @ApiOperation({ summary: 'Mening buyurtmalarim (oxirgi 50 ta)' })

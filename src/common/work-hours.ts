@@ -65,3 +65,9 @@ export function parseFilterDate(value: unknown, endOfDay = false): Date | null {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 }
+
+/** Toshkent vaqti, o'qish uchun: "26.12 19:30". */
+export function formatTashkent(date: Date): string {
+  const iso = new Date(date.getTime() + TZ_OFFSET_MIN * 60_000).toISOString();
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)} ${iso.slice(11, 16)}`;
+}
