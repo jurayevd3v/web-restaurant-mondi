@@ -6,6 +6,11 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-26: sayt tashriflari
+
+- [ ] **Sayt (avval shu):** harakatlarni `POST /visits` ga yuborish, tayyor kod A9 da. U yoqilmaguncha hisobot bo'sh turadi.
+- [ ] Panel: «Tashriflar» sahifasi, ADMIN va SUPER_ADMIN (B11).
+
 ## 2026-12-26: kengaytirilgan statistika
 
 - [ ] Panel, «Statistika»: hozirgi hisobot ostiga yangi bloklar — taqqoslash, kunlik grafik, top taomlar, tezlik, soatlar, mijozlar (B3, «Kengaytirilgan statistika»).
@@ -486,6 +491,87 @@ Kafe favqulodda holatda (gaz, chiroq, oshxona band) istalgan xizmatni vaqtincha 
 - `booking` yopiq bo'lsa — bron tugmasi o'chiq. Bron bilan birga olinadigan taomlar `dine_in` ga emas, `booking` ga bog'liq.
 - Mijoz formani to'ldirayotganda yopilsa, `POST /orders` va `POST /reservations` **400**, `error: "OrderingClosed"` qaytaradi. `message` ni ko'rsating (o'zbekcha; ruscha sahifada `GET /ordering` dagi `message_ru`), savatni tozalamang, `GET /ordering` ni qayta so'rang.
 - `GET /ordering` ishlamasa — hammasi ochiq deb hisoblang, yakuniy tekshiruv serverda.
+
+## A9. Tashriflarni sanash
+
+Faqat saytda. `/panel` sahifalarida **yubormang**. Telefon, ism, manzil va qidiruv matnini yubormang: backend bunday maydonlarni 400 bilan rad etadi.
+
+`POST /visits` — tokensiz, javob **204** (bo'sh):
+
+```json
+{
+  "visitor_id": "3f0c6c1e-7a57-4a52-9d0e-0b8a5a1f2c11",
+  "session_id": "b1d9a2f4-55c3-4c0b-8a0e-6f1f7f0c9e22",
+  "device": "mobile",
+  "lang": "uz",
+  "events": [ { "type": "page" }, { "type": "dish", "menu_id": 280 } ]
+}
+```
+
+| `type` | Qachon | `menu_id` |
+|---|---|---|
+| `page` | Har bir sahifa ochilganda (taom sahifasi ham) | — |
+| `dish` | Taom sahifasi (`/menu/[slug]`) ochilganda | majburiy |
+| `cart` | Taom savatga **birinchi marta** qo'shilganda (soni oshirilganda emas) | majburiy |
+| `checkout` | Buyurtma sahifasi savatda taom bor holda ochilganda | — |
+| `order` | `POST /orders` muvaffaqiyatli javob berganda, to'lov sahifasiga o'tishdan **oldin** | — |
+
+`device`: `mobile`, `tablet`, `desktop`. `lang`: `uz`, `ru`. Bitta so'rovda 1–20 ta harakat.
+
+```ts
+// lib/track.ts
+import { API_URL } from './api'
+
+type SiteEvent = { type: 'page' | 'checkout' | 'order' } | { type: 'dish' | 'cart'; menu_id: number }
+const SESSION_MS = 30 * 60_000
+const queue: SiteEvent[] = []
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function ids() {
+  let visitor = localStorage.getItem('mondi-visitor')
+  if (!visitor) localStorage.setItem('mondi-visitor', (visitor = crypto.randomUUID()))
+  const [old, at] = (localStorage.getItem('mondi-session') ?? '').split('|')
+  const session = old && Date.now() - Number(at) < SESSION_MS ? old : crypto.randomUUID()
+  localStorage.setItem('mondi-session', `${session}|${Date.now()}`)
+  return { visitor_id: visitor, session_id: session }
+}
+
+function flush() {
+  clearTimeout(timer)
+  timer = undefined
+  const events = queue.splice(0, 20)
+  if (!events.length) return
+  try {
+    const w = Math.min(screen.width, screen.height)
+    void fetch(`${API_URL}/visits`, {
+      method: 'POST',
+      keepalive: true, // sahifa yopilayotganda ham yetib boradi
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...ids(),
+        device: w < 600 ? 'mobile' : matchMedia('(pointer: coarse)').matches ? 'tablet' : 'desktop',
+        lang: document.documentElement.lang === 'ru' ? 'ru' : 'uz',
+        events,
+      }),
+    }).catch(() => {})
+  } catch {
+    // localStorage yopiq: sanamaymiz, sayt ishlayveradi
+  }
+}
+
+export function track(event: SiteEvent) {
+  if (typeof window === 'undefined' || location.pathname.startsWith('/panel')) return
+  queue.push(event)
+  if (event.type === 'order' || queue.length >= 20) flush()
+  else timer ??= setTimeout(flush, 3000)
+}
+
+if (typeof window !== 'undefined') addEventListener('pagehide', flush)
+```
+
+- Xatoni mijozga ko'rsatmang va qayta yubormang: sanoq saytning ishlashiga ta'sir qilmasligi kerak.
+- `page` ni `usePathname()` o'zgarganda yuboring. React Strict Mode da ikki marta ketmasin (oxirgi yuborilgan yo'lni `useRef` da saqlang).
+- Lokal ishlab chiqishda (`NODE_ENV !== 'production'`) yubormang, aks holda jonli hisobot buziladi.
 
 ---
 
@@ -984,6 +1070,46 @@ Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttas
 - Socket: `ordering:updated` (bo'sh obyekt) kelganda `GET /staff/ordering` ni qayta so'rang. Vaqti kelib o'zi ochilganda signal kelmaydi, `reopen_at` da qayta so'rang.
 
 ---
+
+## B11. Tashriflar (ADMIN, SUPER_ADMIN)
+
+`GET /staff/visits/stats?from=2026-12-01&to=2026-12-26` — sanalar hisobotdagi kabi, berilmasa oxirgi 30 kun.
+
+```json
+{
+  "online_now": 2,
+  "summary": { "visitors": 598, "sessions": 740, "page_views": 14526, "order_sessions": 26, "conversion_percent": 3.5, "returning_visitors": 160 },
+  "previous": { "visitors": 447, "sessions": 545, "page_views": 11906, "order_sessions": 17, "conversion_percent": 3.1 },
+  "funnel": [
+    { "step": "visit", "sessions": 740, "percent": 100 },
+    { "step": "dish", "sessions": 339, "percent": 45.8 },
+    { "step": "cart", "sessions": 60, "percent": 8.1 },
+    { "step": "checkout", "sessions": 40, "percent": 5.4 },
+    { "step": "order", "sessions": 26, "percent": 3.5 }
+  ],
+  "daily": [ { "date": "2026-12-01", "visitors": 80, "sessions": 95, "order_sessions": 3 } ],
+  "hours": [ { "hour": 0, "sessions": 4 } ],
+  "dishes": [ { "menu_id": 280, "name": "Фондю с вафлями", "views": 124, "carts": 0, "cart_percent": 0, "attention": true } ],
+  "devices": [ { "device": "mobile", "sessions": 474 }, { "device": "tablet", "sessions": 0 }, { "device": "desktop", "sessions": 266 } ],
+  "langs": [ { "lang": "uz", "sessions": 700 }, { "lang": "ru", "sessions": 40 } ]
+}
+```
+
+| Maydon | Ekranda |
+|---|---|
+| `online_now` | «Hozir saytda: 2» (oxirgi 5 daqiqa). Sahifa ochiq turganda har 60 soniyada yangilang |
+| `summary.visitors` | «Odamlar»: turli brauzerlar soni |
+| `summary.sessions` | «Tashriflar»: bir odam bir necha marta kirishi mumkin |
+| `summary.conversion_percent` | «Buyurtma bergan tashriflar», foiz |
+| `summary.returning_visitors` | «Qaytib kelganlar»: shu davrdan oldin ham kirgan |
+| `previous` | Oldingi shunday davr, ↑/↓ foiz. Oldingisi 0 bo'lsa foiz ko'rsatmang |
+| `funnel` | Pog'onalar: Saytga kirdi → Taomni ochdi → Savatga qo'shdi → Rasmiylashtirishni boshladi → Buyurtma berdi. Taomni ochmasdan ham savatga qo'shish mumkin, shuning uchun keyingi pog'ona oldingisidan katta bo'lishi mumkin |
+| `daily` | Grafik, tashrifsiz kunlar ham keladi |
+| `hours` | Tashrif boshlangan soat, doim 24 ta |
+| `dishes` | Jadval: ko'rilgan, savatga tushgan, foiz. `cart_percent` — sahifasini ochganlardan nechtasi qo'shgani |
+| `dishes[].attention` | `true` — sariq belgi: «Ko'p ko'riladi, kam olinadi. Narxi, rasmi yoki tavsifini ko'ring». Bunday taomlarni alohida blokda tepaga chiqaring |
+
+Hisobot bo'sh bo'lsa (`sessions: 0`): «Hali ma'lumot yo'q».
 
 ## Qabul qilish uchun tekshiruv ro'yxati
 

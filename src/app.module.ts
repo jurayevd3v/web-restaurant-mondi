@@ -28,6 +28,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { Menu } from './menu/models/menu.model';
 import { HallsModule } from './halls/halls.module';
 import { ThemeModule } from './theme/theme.module';
+import { VisitsModule } from './visits/visits.module';
 
 @Module({
   imports: [
@@ -108,6 +109,7 @@ import { ThemeModule } from './theme/theme.module';
     PartnersModule,
     HallsModule,
     ThemeModule,
+    VisitsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })
