@@ -23,6 +23,13 @@ export const ReservationStatus = {
 } as const;
 export const RESERVATION_STATUSES = Object.values(ReservationStatus);
 
+/** Amalni bajargan xodim: akkaunt keyin o'zgarsa ham o'sha paytdagi ism va rol qoladi. */
+export interface ReservationStaff {
+  id: number;
+  name: string;
+  role: string;
+}
+
 @Table({
   tableName: 'reservations',
   indexes: [
@@ -77,7 +84,20 @@ export class Reservation extends Model<Reservation, Record<string, unknown>> {
   @Column({ type: DataType.STRING(255), allowNull: true })
   staff_note: string | null;
 
+  /** Bronni qo'lda qo'shgan xodim; saytdan kelgan bronda null. */
+  @Column({ type: DataType.JSONB, allowNull: true })
+  created_by: ReservationStaff | null;
+
+  /** Mehmonni stolga o'tqazgan xodim. */
+  @Column({ type: DataType.JSONB, allowNull: true })
+  seated_by: ReservationStaff | null;
+
   /** Oldindan buyurtma qilingan taomlar (orders.id). */
   @Column({ type: DataType.INTEGER, allowNull: true })
   order_id: number | null;
+
+  /** Qayerdan kelgan: saytdagi bronda mijoz akkaunti bo'ladi, xodim qo'shganida — yo'q. */
+  get source(): 'site' | 'staff' {
+    return this.created_by || !this.customer_id ? 'staff' : 'site';
+  }
 }

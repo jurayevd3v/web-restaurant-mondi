@@ -20,6 +20,7 @@ interface ReservationLike {
   table_id: number | null;
   guests: number;
   customer_name: string;
+  source: 'site' | 'staff';
 }
 
 /**
@@ -69,6 +70,7 @@ export class RealtimeService {
       table_id: r.table_id,
       guests: r.guests,
       customer_name: r.customer_name,
+      source: r.source,
     });
   }
 }

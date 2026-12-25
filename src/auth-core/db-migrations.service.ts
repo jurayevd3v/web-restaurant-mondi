@@ -25,6 +25,9 @@ const STATEMENTS = [
   `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "table_id" INTEGER REFERENCES "hall_items" ("id") ON DELETE SET NULL ON UPDATE CASCADE`,
   `CREATE INDEX IF NOT EXISTS "reservations_table_id_reserved_at" ON "reservations" ("table_id", "reserved_at")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "halls_name_lower_uidx" ON "halls" (lower("name"))`,
+  // Bronni qaysi xodim qo'shgani va mehmonni kim o'tqazgani
+  `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "created_by" JSONB`,
+  `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "seated_by" JSONB`,
   // Tez Yetkaz holati (webhook va GET /orders/{external_id})
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_status" VARCHAR(20)`,
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_event_at" TIMESTAMP WITH TIME ZONE`,

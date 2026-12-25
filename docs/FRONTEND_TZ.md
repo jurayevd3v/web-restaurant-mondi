@@ -6,6 +6,11 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-25: stolni kim band qilgani, izoh va baho
+
+- [ ] Panel: bron kartochkasi va zal rejasida bron qayerdan kelgani va kim band qilgani ko'rinsin (B4, «Kim band qilgan»).
+- [ ] Sayt: izoh va baho qoldirish (A7). Panel: izohlar bo'limi (B9). Backend tayyor, frontendda hali yo'q.
+
 ## 2026-12-25: Tez Yetkaz API si ulandi
 
 **Sayt:**
@@ -437,6 +442,23 @@ Yangi sahifa: `/{til}/profile` (kirgan mijoz uchun). Bo'limlar: «Ma'lumotlarim�
 - Kirmagan: «Kirish» tugmasi.
 - Kirgan: mijoz ismi (yoki telefon) va profilga havola.
 
+## A7. Izoh va baho
+
+`POST /comments` — ochiq, token kerak emas:
+
+```json
+{ "target_type": "restaurant", "full_name": "Ali", "comment": "Juda mazali", "rating": 5 }
+```
+
+| Maydon | Qiymat |
+|---|---|
+| `target_type` | Kafe uchun doim `"restaurant"` |
+| `rating` | 1 dan 5 gacha, majburiy (yulduzcha) |
+| `comment` | 255 belgigacha, majburiy maydon; mijoz yozmasa bo'sh matn `""` yuboring |
+| `full_name` | 100 belgigacha, ixtiyoriy. Mijoz kirgan bo'lsa ismini o'zingiz to'ldiring |
+
+Qayerda: buyurtma «Yetkazildi / Topshirildi» bo'lganda kuzatish sahifasida **«Bizni baholang»** (5 yulduz va matn) va sayt pastida havola. Yuborilgach «Rahmat!» deb yozing va shu buyurtma uchun qayta so'ramang (`localStorage`). Izoh buyurtmaga bog'lanmaydi va saytda ommaga ko'rsatilmaydi — faqat panelda. 429 da biroz kutishni so'rang.
+
 ---
 
 # B. Xodimlar paneli
@@ -643,6 +665,32 @@ Faqat `table_id` majburiy. `guests` yuborilmasa stol o'rinlari soni, `full_name`
 
 Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
 
+### Kim band qilgan
+
+`GET /reservations`, `POST /reservations/staff` va `PATCH /reservations/{id}` javobidagi har bir bronda:
+
+```json
+{
+  "source": "staff",
+  "created_by": { "id": 3, "name": "Nodira", "role": "OPERATOR" },
+  "seated_by": { "id": 2, "name": "Aziz", "role": "ADMIN" }
+}
+```
+
+| Maydon | Ma'nosi |
+|---|---|
+| `source` | `site` — mijoz saytdan bron qilgan, `staff` — xodim qo'lda qo'shgan |
+| `created_by` | Bronni qo'shgan xodim. `source: "site"` da `null` |
+| `seated_by` | «Mehmon o'tirdi» ni bosgan xodim. Hali o'tirmagan bo'lsa `null` |
+
+Bron kartochkasida va zal rejasida stol bosilganda ko'rsating:
+
+- `source: "site"` — ko'k belgi **«Saytdan»**;
+- `source: "staff"` — sariq belgi **«Operator: Nodira»** yoki **«Admin: Aziz»** (`role`: `OPERATOR` — Operator, `ADMIN` — Admin, `SUPER_ADMIN` — Super admin);
+- `seated_by` bo'lsa va `created_by` dan boshqa odam bo'lsa — qo'shimcha qator **«O'tqazdi: Aziz (admin)»**.
+
+2026-12-25 gacha qo'lda qo'shilgan bronlarda `source: "staff"`, lekin `created_by` `null` — bunda **«Xodim qo'shgan»** deb yozing. Bu maydonlar mijozga (`/reservations/my`) berilmaydi. Ularni so'rovda yubormang, server tokendan o'zi aniqlaydi.
+
 ## B5. Mijozlar
 
 - `GET /customer?q=9012&page=1` — telefon yoki ism bo'yicha qidiruv (OPERATOR va yuqori).
@@ -765,7 +813,7 @@ Buyurtma hodisasining tanasi:
 
 `reason` qiymatlari: `created`, `paid`, `awaiting_payment` (onlayn to'lov kutilmoqda — signalsiz), `status`, `edited` (narx yoki to'lov usuli), `cancelled`, `partner_cancelled` (Tez Yetkaz bekor qildi), `courier` (kuryer ma'lumoti keldi), `dispatch_sent`, `dispatch_failed` (Tez Yetkazga yuborilmadi).
 
-Bron hodisasining tanasi: `{ "id", "status", "reserved_at", "guests", "customer_name" }`.
+Bron hodisasining tanasi: `{ "id", "status", "reserved_at", "guests", "customer_name", "table_id", "source" }`.
 
 **Hodisa — bu signal, to'liq ma'lumot emas.** Unda telefon, manzil va taomlar yo'q. Hodisa kelganda:
 
@@ -798,6 +846,20 @@ Tavsiyalar:
 ### Zaxira (polling)
 
 Socket ulanmagan paytda (`socket.connected === false`) eski usul bilan 10 soniyada bir marta so'rang. Socket ulangan bo'lsa 60 soniyada bir marta yetarli.
+
+---
+
+## B9. Izohlar va baholar (ADMIN, SUPER_ADMIN)
+
+- `GET /comments/comment` — barchasi. Davr bo'yicha: `/comments/comment-day/2026-12-25`, `/comments/comment-week/2026-12-25`, `/comments/comment-month/2026-12`, `/comments/comment-year/2026`.
+- `DELETE /comments/{id}` — o'chirish (tasdiq so'rang).
+
+```json
+{ "totalComments": 1, "totalRating": 5, "avgRating": "5.00",
+  "comments": [{ "id": 1, "target_type": "restaurant", "target_id": null, "full_name": "Ali", "comment": "Juda mazali", "rating": 5, "createdAt": "..." }] }
+```
+
+Tepada o'rtacha baho va soni, pastda ro'yxat. Javob eskisidan yangisiga tartiblangan — ekranda teskarisini ko'rsating. Izoh matnini oddiy matn sifatida chiqaring (HTML emas). Operatorga 403 qaytadi — bo'limni unga ko'rsatmang.
 
 ---
 
