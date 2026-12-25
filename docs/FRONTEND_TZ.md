@@ -20,6 +20,7 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 
 - [ ] `dispatch.partner_status` va `eta_min` ni ko'rsating (B6).
 - [ ] `queued` va `attempts: 0`, `next_attempt_at` kelajakda bo'lsa — «Soat 18:15 da yuboriladi» (belgilangan vaqtli buyurtma).
+- [ ] Hisobot: taom tushumi, yetkazish puli, to'lov turlari va Tez Yetkaz bilan hisob alohida (B3, «Hisobot»).
 - [ ] Yetkazish narxini tahrirlash: Tez Yetkaz ulangach 400 qaytadi, xabarini ko'rsating.
 
 ## 2026-12-25: o'z foni, o'yinchoqlar va menyu arxivi
@@ -553,7 +554,47 @@ Tugmalarni `allowed_statuses` bo'yicha chizing — ruxsat etilmagan o'tishga bac
 
 `payment_status` qiymatlari: `unpaid`, `paid`, `refund_required` (to'langan buyurtma bekor qilindi — pulni Payme/Click kabinetidan qaytarish kerak; qizil belgi bilan ko'rsating), `refunded`.
 
-**Hisobot** (ADMIN, SUPER_ADMIN): `GET /staff/orders/stats?from=...&to=...` → buyurtmalar soni, yetkazilganlar, tushum, bekor qilinganlar va `breakdown`.
+**Hisobot** (ADMIN, SUPER_ADMIN): `GET /staff/orders/stats?from=...&to=...`. Sanalar Toshkent bo'yicha `YYYY-MM-DD`, ikkalasi ham kiradi; buyurtma **berilgan** kun olinadi. Berilmasa — oxirgi 30 kun.
+
+```json
+{
+  "orders_total": 13,
+  "delivered_count": 9,
+  "cancelled_count": 3,
+  "revenue": 442000,
+  "items_revenue": 365000,
+  "delivery_fees": 77000,
+  "payments": [
+    { "method": "cash", "count": 5, "items_revenue": 173000, "delivery_fees": 31000, "total": 204000, "held_by_courier": 160000 },
+    { "method": "payme", "count": 2, "items_revenue": 122000, "delivery_fees": 10000, "total": 132000, "held_by_courier": 0 }
+  ],
+  "tez_yetkaz": {
+    "cash": { "count": 2, "items_revenue": 135000, "delivery_fees": 25000, "total": 160000 },
+    "prepaid": { "count": 2, "items_revenue": 140000, "delivery_fees": 46000, "total": 186000 },
+    "they_owe": 135000,
+    "we_owe": 46000,
+    "balance": 89000
+  },
+  "refund_required": { "count": 1, "total": 70000 },
+  "breakdown": []
+}
+```
+
+Pul summalariga faqat **yetkazilgan** buyurtmalar kiradi (`refund_required` dan tashqari).
+
+| Maydon | Ekranda |
+|---|---|
+| `items_revenue` | **«Taom tushumi»** — asosiy raqam, eng katta qilib |
+| `delivery_fees` | «Yetkazish puli» |
+| `revenue` | «Jami» = taom + yetkazish. Kafe tushumi deb ko'rsatmang |
+| `payments` | Jadval: Naqd, Karta (joyida), Payme, Click. To'rttasi ham doim keladi, `count: 0` bo'lsa ham |
+| `held_by_courier` | Naqd qatorida: «shundan kuryerda». Kassadagi naqd = `total − held_by_courier` |
+| `tez_yetkaz.they_owe` | «Tez Yetkaz bizga beradi»: naqd buyurtmalarning taom puli |
+| `tez_yetkaz.we_owe` | «Biz Tez Yetkazga beramiz»: oldindan to'langan buyurtmalarning yetkazish puli |
+| `tez_yetkaz.balance` | Musbat — «Tez Yetkaz kafega beradi», manfiy — «Kafe Tez Yetkazga beradi» |
+| `refund_required` | «Qaytarilishi kerak»: to'langan, lekin bekor qilingan. 0 dan katta bo'lsa qizil |
+
+Tez Yetkaz bloki ostiga yozing: «Komissiya hisobga olinmagan».
 
 ## B4. Bronlar (OPERATOR, ADMIN, SUPER_ADMIN)
 

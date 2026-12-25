@@ -10,7 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/sequelize';
 import { randomBytes } from 'crypto';
-import { col, fn, Op, Transaction, WhereOptions } from 'sequelize';
+import { col, fn, Op, QueryTypes, Transaction, WhereOptions } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { ADMIN, SUPER_ADMIN } from '../admin/admin-roles';
 import { paginated, toPage } from '../common/pagination';
@@ -52,6 +52,7 @@ import {
   OrderStatus,
   OrderType,
   partnerNextStatuses,
+  PAYMENT_METHODS,
   PaymentMethod,
   PaymentStatus,
   STATUS_LABEL_UZ,
@@ -690,6 +691,7 @@ export class OrdersService {
       sum: string;
     }[];
     const delivered = rows.filter((r) => r.status === OrderStatus.DELIVERED);
+    const moneyParts = await this.moneyStats(from, to);
     return {
       from,
       to,
@@ -704,6 +706,97 @@ export class OrdersService {
         count: Number(r.count),
         sum: Number(r.sum),
       })),
+      ...moneyParts,
+    };
+  }
+
+  /**
+   * Yetkazilgan buyurtmalar puli: taom va yetkazish haqi alohida, to'lov turi bo'yicha.
+   * `via_tez_yetkaz` — Tez Yetkaz kuryeri yetkazgan: naqd pul kafega emas, kuryerga tushgan.
+   */
+  private async moneyStats(from: Date, to: Date) {
+    const rows = await this.sequelize.query<{
+      payment_method: string;
+      via: boolean;
+      count: string;
+      items: string;
+      fee: string;
+    }>(
+      `SELECT o."payment_method",
+              (o."type" = :delivery AND d."id" IS NOT NULL) AS "via",
+              COUNT(*) AS "count",
+              COALESCE(SUM(o."items_total"), 0) AS "items",
+              COALESCE(SUM(o."delivery_fee"), 0) AS "fee"
+         FROM "orders" o
+         LEFT JOIN "order_dispatches" d
+           ON d."order_id" = o."id" AND d."status" = :sent
+          AND d."partner_status" IS DISTINCT FROM 'cancelled'
+        WHERE o."status" = :delivered
+          AND o."createdAt" >= :from AND o."createdAt" < :to
+        GROUP BY 1, 2`,
+      {
+        type: QueryTypes.SELECT,
+        replacements: {
+          from,
+          to,
+          delivery: OrderType.DELIVERY,
+          sent: DispatchStatus.SENT,
+          delivered: OrderStatus.DELIVERED,
+        },
+      },
+    );
+    const refund = await this.orders.findAll({
+      attributes: ['total'],
+      where: {
+        createdAt: { [Op.gte]: from, [Op.lt]: to },
+        payment_status: PaymentStatus.REFUND_REQUIRED,
+      },
+    });
+    const sum = (list: typeof rows) => {
+      const items_revenue = list.reduce((n, r) => n + Number(r.items), 0);
+      const delivery_fees = list.reduce((n, r) => n + Number(r.fee), 0);
+      return {
+        count: list.reduce((n, r) => n + Number(r.count), 0),
+        items_revenue,
+        delivery_fees,
+        total: items_revenue + delivery_fees,
+      };
+    };
+    const via = rows.filter((r) => r.via);
+    const cash = sum(
+      via.filter((r) => r.payment_method === PaymentMethod.CASH),
+    );
+    const prepaid = sum(
+      via.filter((r) => r.payment_method !== PaymentMethod.CASH),
+    );
+    const { items_revenue, delivery_fees } = sum(rows);
+    return {
+      items_revenue,
+      delivery_fees,
+      payments: PAYMENT_METHODS.map((method) => {
+        const list = rows.filter((r) => r.payment_method === method);
+        return {
+          method,
+          ...sum(list),
+          // Shundan qanchasi kafega emas, Tez Yetkaz kuryeriga berilgan
+          held_by_courier:
+            method === PaymentMethod.CASH
+              ? sum(list.filter((r) => r.via)).total
+              : 0,
+        };
+      }),
+      tez_yetkaz: {
+        cash,
+        prepaid,
+        they_owe: cash.items_revenue,
+        we_owe: prepaid.delivery_fees,
+        // Musbat — ular kafega beradi, manfiy — kafe ularga. Komissiya hisobga olinmagan
+        balance: cash.items_revenue - prepaid.delivery_fees,
+      },
+      refund_required: {
+        count: refund.length,
+        total: refund.reduce((n, o) => n + o.total, 0),
+      },
     };
   }
 
