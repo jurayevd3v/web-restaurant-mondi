@@ -1107,6 +1107,18 @@ Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttas
 - Bu faqat **saytdan keladigan yangi** buyurtma va bronlarni to'xtatadi. Qabul qilinganlari davom etadi, operator stolni qo'lda band qila oladi (B4).
 - Socket: `ordering:updated` (bo'sh obyekt) kelganda `GET /staff/ordering` ni qayta so'rang. Vaqti kelib o'zi ochilganda signal kelmaydi, `reopen_at` da qayta so'rang.
 
+### Tez Yetkazni ham pauza qilish (bosadi: ADMIN, SUPER_ADMIN; ko'radi: OPERATOR ham)
+
+«Qabul» oynasining eng pastida, to'rtta xizmatdan alohida turadigan qizil tugma: **«Tez Yetkazni ham to'xtatish»**. Kafe butunlay ishlamay qolganda kerak: Tez Yetkazning o'z ilovasidan ham buyurtma tushmaydi. «Hammasini to'xtatish» tugmasi buni **bosmaydi**.
+
+- `GET /staff/ordering/tez-yetkaz` — `{ connected, is_open, reopen_at, message_uz, message_ru, updated_by, updated_at }`. `is_open: null` — paneldan hali boshqarilmagan, holat noma'lum: «To'xtatish» ni ham, «Ochish» ni ham ko'rsating. `connected: false` — tugma o'chiq.
+- `PATCH /staff/ordering/tez-yetkaz` — maydonlari bitta xizmatniki bilan bir xil: `{ "is_open": false, "reopen_at": "2026-12-26T21:00:00+05:00", "message_uz": "Elektr yo'q", "message_ru": "Нет света" }`. Ochish: `{ "is_open": true }`. `message_uz` Tez Yetkazga sabab bo'lib ketadi.
+- Bosishdan oldin tasdiq so'rang: «Tez Yetkaz ilovasidan ham buyurtma tushmaydi. To'xtatilsinmi?». Muddat sifatida 1 soatni tanlab qo'ying, unutilib qolmasin. Muddati kelganda server o'zi ochadi (bir necha soniya kechikishi mumkin).
+- `502` (`PartnerPauseFailed`) — Tez Yetkaz qabul qilmadi, holat o'zgarmadi: `message` ni ko'rsating.
+- Pauzada `GET /ordering` da `delivery` ham yopiq keladi, saytda alohida ish kerak emas. `GET /staff/ordering` dagi `delivery` esa o'zgarmaydi, shuning uchun panel tepasida alohida ogohlantirish chiqaring: «Tez Yetkaz pauzada» va admin uchun «Ochish».
+- Pauzagacha tushgan, hali tasdiqlanmagan yetkazish buyurtmasini Tez Yetkaz qabul qilmaydi (`dispatch.status: failed`). Ochilgach «Qayta yuborish» bosiladi.
+- Yangilash: o'sha `ordering:updated` hodisasi.
+
 ---
 
 ## B11. Tashriflar (ADMIN, SUPER_ADMIN)

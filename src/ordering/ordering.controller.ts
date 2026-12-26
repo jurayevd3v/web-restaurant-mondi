@@ -26,7 +26,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Sequelize } from 'sequelize-typescript';
-import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
+import { ALL_ADMIN_ROLES, ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { Admin } from '../admin/models/admin.model';
 import { staffStamp } from '../admin/staff-stamp';
 import { Auth } from '../decorators/auth.decorator';
@@ -37,6 +37,7 @@ import {
   OrderingChannel,
   OrderingState,
 } from './ordering.model';
+import { PartnerPauseService } from './partner-pause.service';
 
 const MAX_CLOSED_MS = 30 * 24 * 60 * 60_000;
 const DEFAULT_MESSAGE: Record<OrderingChannel, string> = {
@@ -114,6 +115,7 @@ export class OrderingService {
     @InjectModel(Admin) private readonly admins: typeof Admin,
     private readonly sequelize: Sequelize,
     private readonly realtime: RealtimeService,
+    private readonly partner: PartnerPauseService,
   ) {}
 
   private view(row: OrderingState | undefined, forStaff: boolean) {
@@ -137,7 +139,7 @@ export class OrderingService {
 
   async state(forStaff: boolean) {
     const rows = await this.repo.findAll();
-    return Object.fromEntries(
+    const state = Object.fromEntries(
       ORDERING_CHANNELS.map((c) => [
         c,
         this.view(
@@ -146,12 +148,54 @@ export class OrderingService {
         ),
       ]),
     ) as Record<OrderingChannel, ReturnType<OrderingService['view']>>;
+    // Panel xizmatning o'z holatini ko'radi, sayt esa amaldagi holatni
+    if (!forStaff) state.delivery = await this.withPartner(state.delivery);
+    return state;
+  }
+
+  /** Tez Yetkaz pauzada bo'lsa, buyurtmani yetkazadigan yo'q: yetkazish ham yopiq. */
+  private async withPartner(own: ReturnType<OrderingService['view']>) {
+    const pause = await this.partner.paused();
+    if (!pause) return own;
+    const { reopen_at, message_uz, message_ru } = pause;
+    if (own.is_open)
+      return { is_open: false, reopen_at, message_uz, message_ru };
+    // Ikkalasi ham yopiq: qaysi biri kech ochilsa, o'sha vaqt
+    const both = own.reopen_at && reopen_at;
+    return {
+      ...own,
+      reopen_at: both
+        ? own.reopen_at > reopen_at
+          ? own.reopen_at
+          : reopen_at
+        : null,
+    };
+  }
+
+  /** Muddat kelajakda va 30 kundan oshmasin. */
+  private checkReopen(name: string, dto: ChannelDto) {
+    if (dto.is_open || !dto.reopen_at) return;
+    const ahead = new Date(dto.reopen_at).getTime() - Date.now();
+    if (!(ahead > 0 && ahead <= MAX_CLOSED_MS))
+      throw new BadRequestException(
+        `${name} kelajakda va 30 kundan oshmasligi kerak`,
+      );
+  }
+
+  savePartner(dto: ChannelDto, user: AuthUser) {
+    this.checkReopen('reopen_at', dto);
+    return this.partner.save(dto, user);
+  }
+
+  partnerState() {
+    return this.partner.state();
   }
 
   /** Saytdan kelgan buyurtma yoki bronni qabul qilish mumkinligini tekshiradi. */
   async assertOpen(channel: OrderingChannel) {
     const row = await this.repo.findByPk(channel);
-    const state = this.view(row ?? undefined, false);
+    const own = this.view(row ?? undefined, false);
+    const state = channel === 'delivery' ? await this.withPartner(own) : own;
     if (state.is_open) return;
     throw new BadRequestException({
       error: 'OrderingClosed',
@@ -165,15 +209,7 @@ export class OrderingService {
       throw new BadRequestException(
         'Kamida bittasini yuboring: delivery, pickup, dine_in, booking',
       );
-    for (const c of changes) {
-      const { is_open, reopen_at } = dto[c];
-      if (is_open || !reopen_at) continue;
-      const ahead = new Date(reopen_at).getTime() - Date.now();
-      if (!(ahead > 0 && ahead <= MAX_CLOSED_MS))
-        throw new BadRequestException(
-          `${c}.reopen_at kelajakda va 30 kundan oshmasligi kerak`,
-        );
-    }
+    for (const c of changes) this.checkReopen(`${c}.reopen_at`, dto[c]);
     const updated_by = await staffStamp(this.admins, user);
     await this.sequelize.transaction(async (transaction) => {
       for (const channel of changes) {
@@ -213,6 +249,24 @@ export class OrderingController {
   @Get('staff/ordering')
   staff() {
     return this.service.state(true);
+  }
+
+  @ApiOperation({ summary: 'Kafe Tez Yetkazning o‘zida pauzadami' })
+  @Auth(...ORDER_STAFF_ROLES)
+  @Get('staff/ordering/tez-yetkaz')
+  partner() {
+    return this.service.partnerState();
+  }
+
+  @ApiOperation({
+    summary: 'Kafeni Tez Yetkazda pauza qilish yoki ochish',
+    description:
+      'Tez Yetkaz ilovasidan ham buyurtma tushmaydi, saytda yetkazib berish yopiladi. Tez Yetkaz qabul qilmasa — 502, holat o‘zgarmaydi.',
+  })
+  @Auth(...ALL_ADMIN_ROLES)
+  @Patch('staff/ordering/tez-yetkaz')
+  savePartner(@Body() dto: ChannelDto, @CurrentUser() user: AuthUser) {
+    return this.service.savePartner(dto, user);
   }
 
   @ApiOperation({

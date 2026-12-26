@@ -90,6 +90,15 @@ export class TezYetkazClient {
     });
   }
 
+  /** Kafeni ularning o'zida ochadi yoki pauza qiladi (`reason` faqat pauzada). */
+  setRestaurantOpen(open: boolean, reason?: string) {
+    return this.request(
+      'POST',
+      '/restaurant/status',
+      open ? { status: 'open' } : { status: 'paused', reason },
+    );
+  }
+
   /** Yetkazish narxi. Ulanmagan, limit tugagan yoki javob bo'lmasa — null. */
   async quote(lat: number, lng: number): Promise<Quote | null> {
     if (!this.enabled) return null;

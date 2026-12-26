@@ -7,6 +7,8 @@ export const ORDERING_CHANNELS = [
   'dine_in',
   'booking',
 ] as const;
+/** Shu jadvaldagi alohida qator: kafe Tez Yetkazning o'zida pauzadami. */
+export const PARTNER_CHANNEL = 'tez_yetkaz';
 export type OrderingChannel = (typeof ORDERING_CHANNELS)[number];
 
 /** Qabul qilish holati: har bir xizmat uchun bitta qator. Qator yo'q bo'lsa — ochiq. */
@@ -16,7 +18,7 @@ export class OrderingState extends Model<
   Record<string, unknown>
 > {
   @Column({ type: DataType.STRING(20), primaryKey: true })
-  channel: OrderingChannel;
+  channel: OrderingChannel | typeof PARTNER_CHANNEL;
 
   @Column({ type: DataType.BOOLEAN, allowNull: false, defaultValue: true })
   is_open: boolean;

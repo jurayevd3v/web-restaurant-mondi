@@ -10,7 +10,6 @@ import { Order } from './models/order.model';
 import { OrdersController, StaffOrdersController } from './orders.controller';
 import { OrdersAnalyticsService } from './orders-analytics.service';
 import { OrdersService } from './orders.service';
-import { TezYetkazClient } from './tez-yetkaz.client';
 import { TezYetkazSyncService } from './tez-yetkaz-sync.service';
 
 @Module({
@@ -29,7 +28,6 @@ import { TezYetkazSyncService } from './tez-yetkaz-sync.service';
     OrdersService,
     OrdersAnalyticsService,
     DispatchService,
-    TezYetkazClient,
     TezYetkazSyncService,
   ],
   exports: [OrdersService, TezYetkazSyncService, SequelizeModule],
