@@ -107,6 +107,13 @@ export class HallItemDto {
   @Matches(LOOK, { message: 'style: faqat a-z, 0-9, _ (1–20 belgi)' })
   style?: string | null;
 
+  @ApiPropertyOptional({
+    description: 'Faqat stol: stulsiz. style oxiridagi «_bare» bilan bir xil',
+  })
+  @IsOptional()
+  @IsBoolean()
+  bare?: boolean;
+
   @ApiPropertyOptional({ example: 'orange' })
   @Transform(emptyToNull)
   @IsOptional()

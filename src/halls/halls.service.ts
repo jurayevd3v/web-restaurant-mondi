@@ -18,6 +18,7 @@ import { CreateHallDto, HallItemDto, SaveHallDto } from './hall.dto';
 import { Hall, HallItem } from './hall.model';
 
 const MAX_HALLS = 20;
+const BARE = '_bare';
 const PUBLIC_CACHE_MS = 30_000;
 /** Zallar sonini tekshirish uchun tranzaksiya qulfi (ixtiyoriy doimiy son). */
 const HALLS_LOCK = 4_812_001;
@@ -260,16 +261,11 @@ export class HallsService {
   ): void {
     const errors: string[] = [];
     const labels = new Set<string>();
-    const ids = new Set<number>();
     items.forEach((it, i) => {
       const n = `items[${i}]`;
       if (it.x > width) errors.push(`${n}: x zal kengligidan (${width}) katta`);
       if (it.y > length)
         errors.push(`${n}: y zal uzunligidan (${length}) katta`);
-      if (it.id !== undefined) {
-        if (ids.has(it.id)) errors.push(`${n}: id=${it.id} takrorlangan`);
-        ids.add(it.id);
-      }
       if (it.kind === 'table') {
         const key = (it.label ?? '').toLowerCase();
         if (labels.has(key))
@@ -278,6 +274,27 @@ export class HallsService {
       }
     });
     if (errors.length) throw new BadRequestException(errors);
+  }
+
+  /**
+   * Muharrirda nusxa olingan narsa asl id bilan kelishi mumkin: birinchisi asl
+   * narsa bo'lib qoladi (bronlari bilan), keyingilari yangi yaratiladi.
+   */
+  private splitCopies(items: HallItemDto[]): HallItemDto[] {
+    const ids = new Set<number>();
+    return items.map((it) => {
+      if (!it.id) return it;
+      if (ids.has(it.id)) return { ...it, id: undefined };
+      ids.add(it.id);
+      return it;
+    });
+  }
+
+  /** Stulsiz stol belgisi alohida ustunda emas, style oxirida saqlanadi: «wood_bare». */
+  private itemStyle(it: HallItemDto): string | null {
+    if (it.kind !== 'table' || !it.bare || it.style?.endsWith(BARE))
+      return it.style ?? null;
+    return `${it.style ?? 'wood'}${BARE}`;
   }
 
   private itemValues(it: HallItemDto, hallId: number, position: number) {
@@ -295,7 +312,7 @@ export class HallsService {
       seats: table ? it.seats : null,
       shape: table ? it.shape : null,
       is_bookable: table ? it.is_bookable ?? true : false,
-      style: it.style ?? null,
+      style: this.itemStyle(it),
       color: it.color ?? null,
     };
   }
@@ -383,7 +400,8 @@ export class HallsService {
   }
 
   async save(id: number, dto: SaveHallDto) {
-    this.checkItems(dto.items, dto.width, dto.length);
+    const items = this.splitCopies(dto.items);
+    this.checkItems(items, dto.width, dto.length);
     const result = await this.sequelize.transaction(async (t) => {
       const hall = await this.halls.findByPk(id, {
         lock: t.LOCK.UPDATE,
@@ -406,7 +424,7 @@ export class HallsService {
         },
         { transaction: t },
       );
-      hall.items = await this.syncItems(hall, dto.items, t);
+      hall.items = await this.syncItems(hall, items, t);
       return hall;
     });
     this.changed(id);

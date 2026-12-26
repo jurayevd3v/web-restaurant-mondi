@@ -1177,3 +1177,8 @@ Hisobot bo'sh bo'lsa (`sessions: 0`): «Hali ma'lumot yo'q».
 - [ ] Tasdiqlangan yetkazib berish buyurtmasida Tez Yetkaz holati ko'rinadi; `failed` da «Qayta yuborish» ishlaydi.
 - [ ] Panelda kuryer roli, kuryer ekrani va kuryer tanlash qolmagan.
 - [ ] Parol yoki login o'zgartirishda joriy parol so'raladi.
+
+## Zal muharriri: ikki xato (backend endi qabul qiladi)
+
+1. **Nusxa olish** (`copyItem`, `lib/plan.ts`): nusxaga asl narsaning `id` si ham ko'chib qolgan. Nusxada `id` bo'lmasligi kerak. Backend endi takror `id` ni xato demaydi: birinchisi asl narsa, keyingilari yangi narsa bo'lib yaratiladi.
+2. **Shablondan yangi zal** (`components/panel/halls.tsx`): shablon narsalari `toBody` dan o'tmay yuborilgan, ichida `bare` bor. Backend endi `bare` ni qabul qiladi va stol uchun `style` oxiriga `_bare` qo'shib saqlaydi. Javobda `bare` alohida qaytmaydi, avvalgidek `style` dan o'qing.
