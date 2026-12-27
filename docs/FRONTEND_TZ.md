@@ -6,6 +6,10 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-27: mijozning butun tarixi
+
+- [ ] Panel, «Mijozlar»: mijoz oynasida faqat buyurtmalar emas, bronlar ham chiqsin (B5, «Mijoz tarixi»).
+
 ## 2026-12-26: taom chegirmasi
 
 - [ ] **Sayt:** taomda yangi `final_price` maydoni bor, narx sifatida shuni ishlating va eski narxni ustidan chizib ko'rsating (A10).
@@ -899,6 +903,44 @@ Bron kartochkasida va zal rejasida stol bosilganda ko'rsating:
 
 - `GET /customer?q=9012&page=1` — telefon yoki ism bo'yicha qidiruv (OPERATOR va yuqori).
 - `PUT /customer/{id}/block` — `{ "is_blocked": true, "reason": "soxta buyurtma" }` (ADMIN, SUPER_ADMIN). Bloklangan mijoz buyurtma bera olmaydi.
+
+### Mijoz tarixi
+
+`GET /customer/{id}/history?page=1&kind=booking` (OPERATOR, ADMIN, SUPER_ADMIN) — buyurtmalar va bronlar bitta ro'yxatda, yangisi tepada, 10 tadan. `kind` ixtiyoriy: `delivery`, `pickup`, `dine_in`, `booking`; berilmasa hammasi.
+
+Mijoz oynasidagi (`CustomerDrawer`) `/staff/orders?phone=` so'rovi o'rniga shuni ishlating.
+
+```json
+{
+  "status": 200,
+  "data": {
+    "summary": { "all": 11, "delivery": 3, "pickup": 3, "dine_in": 3, "booking": 2, "spent": 6000 },
+    "records": [
+      {
+        "kind": "booking", "id": 11, "status": "confirmed",
+        "created_at": "2026-12-26T17:48:58.533Z", "planned_at": "2026-12-27T12:00:00.000Z",
+        "guests": 6, "table_label": "Terrasa · 15", "linked_id": null,
+        "total": null, "payment_status": null, "cancel_reason": null
+      },
+      {
+        "kind": "pickup", "id": 12, "status": "delivered",
+        "created_at": "2026-12-26T10:00:00.000Z", "planned_at": null,
+        "total": 85000, "payment_status": "paid", "cancel_reason": null,
+        "guests": null, "table_label": null, "linked_id": null
+      }
+    ],
+    "pagination": { "currentPage": 1, "total_pages": 2, "total_count": 11 }
+  }
+}
+```
+
+- **Tepada** `summary`: «Hammasi 11 · Yetkazish 3 · Olib ketish 3 · Kafe ichida 3 · Bron 2» — bosilsa `kind` filtri bo'ladi, yonidagi sonlar filtrda ham o'zgarmaydi. `spent` — «Jami xarid»: faqat yetkazilgan (`delivered`) buyurtmalar.
+- **Buyurtma kartasi:** raqami, summa, sana, holat, turi. Bosilsa hozirgidek buyurtma oynasi ochiladi. Bekor bo'lsa `cancel_reason` ni ham ko'rsating.
+- **Bron kartasi:** «Bron №11», `planned_at` (qaysi kun va soatga), `guests` kishi, `table_label` (bo'sh bo'lsa «Stol tanlanmagan»), holat. Holat nomlari B4 dagidek.
+- `planned_at` buyurtmada — mijoz tanlagan vaqt, `null` bo'lsa «hozir».
+- `linked_id`: bronda — oldindan berilgan buyurtma raqami, buyurtmada — bron raqami.
+- Buyurtma va bron raqamlari bir xil bo'lishi mumkin, React `key` ni `kind + id` dan qiling.
+- Operator telefon orqali qo'shgan bron ham chiqadi, agar mijozning raqami yozilgan bo'lsa. Raqamsiz qo'yilgan stol hech kimning tarixiga tushmaydi.
 
 ## B6. Tez Yetkaz holati (`dispatch`)
 

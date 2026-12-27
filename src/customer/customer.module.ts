@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { SequelizeModule } from '@nestjs/sequelize';
 import { CustomerAuthGuard } from './customer-auth.guard';
+import { CustomerHistoryService } from './customer-history.service';
 import { CustomerController } from './customer.controller';
 import { CustomerAddress } from './models/customer-address.model';
 import { CustomerSession } from './models/customer-session.model';
@@ -22,7 +23,7 @@ import { OtpService } from './otp.service';
     ]),
   ],
   controllers: [CustomerController],
-  providers: [OtpService, CustomerAuthGuard],
+  providers: [OtpService, CustomerAuthGuard, CustomerHistoryService],
   exports: [OtpService, CustomerAuthGuard, SequelizeModule],
 })
 export class CustomerModule {}

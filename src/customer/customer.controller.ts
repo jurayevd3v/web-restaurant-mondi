@@ -43,6 +43,7 @@ import {
   CurrentCustomer,
   CustomerAuthGuard,
 } from './customer-auth.guard';
+import { CustomerHistoryService } from './customer-history.service';
 import { OtpRequestDto, OtpVerifyDto } from './dto/otp.dto';
 import { CustomerAddress } from './models/customer-address.model';
 import { Customer } from './models/customer.model';
@@ -104,6 +105,7 @@ export class CustomerController {
   constructor(
     private readonly otp: OtpService,
     private readonly telegram: TelegramService,
+    private readonly histories: CustomerHistoryService,
     @InjectModel(Customer) private readonly customers: typeof Customer,
     @InjectModel(CustomerAddress)
     private readonly addresses: typeof CustomerAddress,
@@ -360,6 +362,21 @@ export class CustomerController {
       limit: PAGE_SIZE,
     });
     return paginated('Customers retrieved successfully', rows, p, count);
+  }
+
+  @ApiOperation({
+    summary: 'Mijozning butun tarixi: buyurtmalar va bronlar birga',
+    description:
+      'Yangisi tepada. `kind`: delivery, pickup, dine_in, booking (bo‘sh — hammasi). `summary` — har turdan nechta va yetkazilgan buyurtmalar summasi. OPERATOR, ADMIN, SUPER_ADMIN.',
+  })
+  @Auth(...ORDER_STAFF_ROLES)
+  @Get(':id/history')
+  history(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('page') page?: string,
+    @Query('kind') kind?: string,
+  ) {
+    return this.histories.history(id, page, kind);
   }
 
   @ApiOperation({
