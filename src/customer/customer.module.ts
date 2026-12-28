@@ -9,6 +9,7 @@ import { Customer } from './models/customer.model';
 import { OtpCode } from './models/otp-code.model';
 import { TelegramContactLink } from './models/telegram-contact.model';
 import { OtpService } from './otp.service';
+import { TelegramLoginService } from './telegram-login.service';
 
 /** Mijoz, telefonni tasdiqlash (OTP) va mijoz tokeni guard'i — buyurtma va bron modullari uchun. */
 @Global()
@@ -23,7 +24,12 @@ import { OtpService } from './otp.service';
     ]),
   ],
   controllers: [CustomerController],
-  providers: [OtpService, CustomerAuthGuard, CustomerHistoryService],
+  providers: [
+    OtpService,
+    TelegramLoginService,
+    CustomerAuthGuard,
+    CustomerHistoryService,
+  ],
   exports: [OtpService, CustomerAuthGuard, SequelizeModule],
 })
 export class CustomerModule {}

@@ -6,6 +6,13 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-28: bron vaqti, Telegram orqali kirish, mijozlar hisoboti
+
+- [ ] **Sayt (avval shu):** bron vaqtlari 07:00 dan ko'rinsin. Hozir oyna «Kechqurun» bo'limida ochiladi va mijoz faqat 17:00–23:00 ni ko'radi (A5, «Vaqtlar ro'yxati»).
+- [ ] **Sayt:** «Telegram orqali kirish» tugmasi, kod yozmasdan bir bosishda (A1, «Telegram orqali kirish»).
+- [ ] Panel, «Hisobot»: «Mijozlar» bo'limi — kim, nima, qanday va qayerdan buyurtma qilgani (B12).
+- [ ] Panel, «Hisobot»: «Kafega kelganlar» bo'limi — har kuni necha mehmon kelgani (B13).
+
 ## 2026-12-27: mijozning butun tarixi
 
 - [ ] Panel, «Mijozlar»: mijoz oynasida faqat buyurtmalar emas, bronlar ham chiqsin (B5, «Mijoz tarixi»).
@@ -197,6 +204,35 @@ Javob:
 - Kod noto'g'ri bo'lsa 400 va «Yana N ta urinish qoldi». Bitta kodga 5 ta urinish; tugasa yangi kod so'raladi.
 - Bloklangan mijoz: 403 «Buyurtma berish imkoniyati cheklangan» — `message` ni ko'rsating.
 
+### Telegram orqali kirish (kod yozmasdan)
+
+Mijoz tugmani bosadi, Telegram ochiladi, «Kirish» va «Ruxsat berish» ni bosadi va saytga kirgan holda qaytadi. Telefon ham, kod ham yozilmaydi.
+
+Tugmani faqat `GET /customer/telegram` javobida `login_enabled: true` bo'lsa ko'rsating. Kirish oynasida u birinchi va eng katta tugma, ostida «yoki» va hozirgi telefon + kod usuli: kod usuli **qoladi** (Telegram ochilmasa kerak bo'ladi).
+
+**1. Tugma bosilganda** `POST /customer/telegram/start` (tanasi bo'sh):
+
+```json
+{ "url": "https://oauth.telegram.org/auth?...", "state": "mjp...", "expires_in": 900 }
+```
+
+```ts
+sessionStorage.setItem('mondi-tg-login', JSON.stringify({ state: r.state, back: location.pathname + location.search }))
+location.assign(r.url) // yangi oyna emas, shu oynaning o'zi
+```
+
+Savat va forma yo'qolmasligi kerak: sahifa almashadi, shuning uchun ularni oldin saqlang.
+
+**2. Yangi sahifa `/auth/telegram`** (til prefiksisiz, aynan shu manzil: u Telegramda ro'yxatdan o'tkaziladi, proxy uni `/uz/...` ga yo'naltirib yubormasin). Telegram mijozni `?code=...&state=...` bilan shu yerga qaytaradi:
+
+1. `sessionStorage` dagi `state` manzildagi `state` ga **teng bo'lishi shart**. Teng bo'lmasa yoki yo'q bo'lsa so'rov yubormang, kirish oynasiga qaytaring (aks holda begona havola orqali mijozni boshqa akkauntga kiritib qo'yish mumkin).
+2. `sessionStorage` yozuvini o'chiring va `history.replaceState` bilan manzildan `code` ni olib tashlang.
+3. `POST /customer/telegram/finish` — `{ "code": "...", "state": "..." }`. Bir marta yuboring (React Strict Mode ikki marta chaqirmasin): kod bir martalik.
+4. Javob `otp/verify` niki bilan bir xil, qo'shimcha `telegram_name` bor. `customer.full_name` `null` bo'lsa, ism maydonini `telegram_name` bilan to'ldirib qo'ying, mijoz o'zgartira oladi.
+5. `back` sahifasiga qaytaring. `back` faqat `/` bilan boshlansin va `//` bilan boshlanmasin.
+
+Manzilda `error` kelsa mijoz rad etgan: kirish oynasini oching. 400 va 503 da `message` ni ko'rsating va kod bilan kirishni taklif qiling.
+
 ### Sessiyani saqlab turish
 
 - **Sayt ochilganda** token bo'lsa, `POST /customer/session/refresh` ni bir marta chaqiring (tanasi bo'sh). Javobdagi yangi `customer_token` ni saqlang — muddat yana 30 kunga suriladi. Kuniga bir martadan ko'p chaqirish shart emas.
@@ -204,7 +240,7 @@ Javob:
 
 ### Yordamchi so'rovlar
 
-- `GET /customer/telegram` → `{ "enabled": true, "bot_url": "..." }`. `enabled: false` bo'lsa tasdiqlash ishlamayapti — buyurtma tugmasi o'rniga telefon raqamini ko'rsating.
+- `GET /customer/telegram` → `{ "enabled": true, "bot_url": "...", "login_enabled": false }`. `enabled: false` bo'lsa tasdiqlash ishlamayapti — buyurtma tugmasi o'rniga telefon raqamini ko'rsating.
 - Profil, manzillar, chiqish — A6 bo'limida.
 
 ## A2. Buyurtma berish
@@ -412,6 +448,16 @@ Har bir buyurtmada «Qayta buyurtma» tugmasi bo'lsin: o'sha taomlarni savatga q
 - `full_name` ixtiyoriy — yuborilmasa profildagi ism olinadi.
 - `guests` — 1 dan 50 gacha.
 - `items` ixtiyoriy: berilsa taomlar oldindan buyurtma qilinadi (kafeda, shu vaqtga, to'lov joyida) va javobda `order_id` keladi.
+
+**Vaqtlar ro'yxati.** «Tong / Kunduzi / Kechqurun» bo'limlari olib tashlansin: 07:00 dan 23:00 gacha hamma vaqt bitta ro'yxatda, darhol ko'rinsin. O'tib ketgan vaqtlar o'chiq turadi. Boshida hech qaysi vaqt bo'limi yashirinmasin, tanlangan vaqt ko'rinadigan joyga surilsin. `components/fields.tsx`, `SlotPicker`:
+
+```tsx
+const slots = []
+for (let m = FIRST_SLOT; m <= LAST_SLOT; m += 30) slots.push(m)
+// <Segmented name="period" ... />, PERIODS, PERIOD_LABELS va period holati kerak emas
+```
+
+Bu komponent vaqtga buyurtma berishda ham ishlatiladi, u yerda ham shunday bo'lsin.
 
 Javob: `{ "message": "Reservation created", "reservation": { "id", "status": "pending", "reserved_at", "guests", "comment", "table_label", "order_id", ... } }`.
 
@@ -1202,6 +1248,71 @@ Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttas
 | `dishes[].attention` | `true` — sariq belgi: «Ko'p ko'riladi, kam olinadi. Narxi, rasmi yoki tavsifini ko'ring». Bunday taomlarni alohida blokda tepaga chiqaring |
 
 Hisobot bo'sh bo'lsa (`sessions: 0`): «Hali ma'lumot yo'q».
+
+## B12. Mijozlar hisoboti (ADMIN, SUPER_ADMIN)
+
+`GET /staff/orders/analytics/customers?from=2026-12-01&to=2026-12-28&type=&q=&sort=spent&page=1`
+
+Sanalar hisobotdagi kabi, berilmasa oxirgi 30 kun. `sort`: `spent` (ko'p xarid, standart), `orders` (ko'p buyurtma), `last` (oxirgi buyurtma). `q` — ism yoki telefon. Sahifada 10 ta.
+
+```json
+{
+  "status": 200,
+  "data": {
+    "types": [ { "key": "delivery", "orders": 12, "revenue": 900000 } ],
+    "payments": [ { "key": "cash", "orders": 14, "revenue": 1100000 } ],
+    "places": [ { "lat": 40.5002, "lng": 68.7702, "address": "Gulzor 5", "orders": 5, "customers": 3, "revenue": 400000 } ],
+    "records": [
+      {
+        "customer_id": 12, "full_name": "Ali Valiyev", "phone": "+998901234567",
+        "orders": 3, "delivered": 2, "cancelled": 1, "spent": 150000, "average_check": 75000,
+        "types": { "delivery": 2, "pickup": 1, "dine_in": 0 },
+        "payment_method": "cash", "last_address": "Gulzor 5",
+        "first_order_at": "...", "last_order_at": "...",
+        "top_dishes": [ { "name": "Lavash", "quantity": 3 } ]
+      }
+    ],
+    "pagination": { "currentPage": 1, "total_pages": 1, "total_count": 3 }
+  }
+}
+```
+
+| Savol | Ekranda |
+|---|---|
+| Kim | `full_name`, `phone`. Bosilganda mijoz oynasi (B5) ochiladi; `customer_id` `null` bo'lsa ochilmaydi |
+| Nima | `top_dishes`: 5 tagacha, «Lavash × 3» |
+| Qanday | `types`, `payment_method` (eng ko'p ishlatgani). Tepada umumiy `types` va `payments` |
+| Qayerdan | `last_address`; tepada `places` — yetkazish eng ko'p so'ralgan 20 ta joy (~500 metr atrofi bitta joy), ro'yxat yoki xaritada |
+
+`spent` va `revenue` — yetkazilgan buyurtmalardagi taomlar puli, yetkazish pulisiz. `top_dishes` va `places` ga bekor qilinganlar kirmaydi. Tepadagi `types`, `payments`, `places` `q` ga bog'liq emas.
+
+## B13. Kafega kelganlar (ADMIN, SUPER_ADMIN)
+
+`GET /staff/orders/analytics/guests?from=2026-12-01&to=2026-12-28`
+
+```json
+{
+  "summary": {
+    "parties": 84, "guests": 328, "booking": 6, "booking_guests": 22, "walk_in": 78, "walk_in_guests": 306,
+    "no_show": 0, "average_guests_per_day": 11.7, "best_day": { "date": "2026-12-26", "guests": 90 }
+  },
+  "previous": { "parties": 0, "guests": 0, "booking": 0, "booking_guests": 0, "walk_in": 0, "walk_in_guests": 0, "no_show": 0 },
+  "daily": [ { "date": "2026-12-26", "parties": 20, "guests": 90, "booking": 1, "booking_guests": 4, "walk_in": 19, "walk_in_guests": 86, "no_show": 0, "pickup_orders": 2, "dine_in_orders": 0 } ],
+  "hours": [ { "hour": 0, "parties": 0, "guests": 0 } ]
+}
+```
+
+| Maydon | Ekranda |
+|---|---|
+| `guests` | Asosiy raqam: «Mehmonlar», kishi |
+| `parties` | «Band qilingan stollar» |
+| `booking`, `walk_in` | «Bron bilan» va «Bronsiz» |
+| `no_show` | «Kelmadi» |
+| `daily` | Grafik va jadval, mehmonsiz kunlar ham keladi. `pickup_orders`, `dine_in_orders` — o'sha kuni topshirilgan buyurtmalar, mehmonlar soniga **qo'shilmaydi** |
+| `hours` | «Qaysi vaqtda kelishadi», doim 24 ta |
+| `best_day` | `null` bo'lishi mumkin |
+
+Sahifada izoh tursin: «Operator «Mehmon o'tirdi» yoki «Mehmon keldi» deb belgilagan stollar bo'yicha».
 
 ## Qabul qilish uchun tekshiruv ro'yxati
 

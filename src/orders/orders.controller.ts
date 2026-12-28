@@ -28,6 +28,7 @@ import {
   UpdateOrderDto,
   UpdateOrderStatusDto,
 } from './dto/order.dto';
+import { CustomerReportsService } from './customer-reports.service';
 import { OrdersAnalyticsService } from './orders-analytics.service';
 import { OrdersService } from './orders.service';
 
@@ -120,6 +121,7 @@ export class StaffOrdersController {
   constructor(
     private readonly service: OrdersService,
     private readonly reports: OrdersAnalyticsService,
+    private readonly customerReports: CustomerReportsService,
   ) {}
 
   @ApiOperation({
@@ -173,6 +175,36 @@ export class StaffOrdersController {
     @Query('type') type?: string,
   ) {
     return this.reports.analytics(from, to, type);
+  }
+
+  @ApiOperation({
+    summary:
+      'Mijozlar hisoboti: kim, nima, qanday, qayerdan (ADMIN, SUPER_ADMIN)',
+    description:
+      '`sort`: spent (standart), orders, last. `q` — ism yoki telefon. `type`: delivery, pickup, dine_in. Sahifada 10 ta mijoz.',
+  })
+  @Auth()
+  @Get('analytics/customers')
+  customerReport(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('type') type?: string,
+    @Query('q') q?: string,
+    @Query('sort') sort?: string,
+    @Query('page') page?: string,
+  ) {
+    return this.customerReports.customers({ from, to, type, q, sort, page });
+  }
+
+  @ApiOperation({
+    summary: 'Kafega kelgan mehmonlar, kunma-kun (ADMIN, SUPER_ADMIN)',
+    description:
+      "Operator «Mehmon o'tirdi» yoki «Mehmon keldi» ni bosgan stollar bo'yicha hisoblanadi.",
+  })
+  @Auth()
+  @Get('analytics/guests')
+  guestReport(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.customerReports.guests(from, to);
   }
 
   @ApiOperation({

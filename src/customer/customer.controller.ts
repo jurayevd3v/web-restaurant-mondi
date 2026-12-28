@@ -44,11 +44,12 @@ import {
   CustomerAuthGuard,
 } from './customer-auth.guard';
 import { CustomerHistoryService } from './customer-history.service';
-import { OtpRequestDto, OtpVerifyDto } from './dto/otp.dto';
+import { OtpRequestDto, OtpVerifyDto, TelegramLoginDto } from './dto/otp.dto';
 import { CustomerAddress } from './models/customer-address.model';
 import { Customer } from './models/customer.model';
 import { TelegramContactLink } from './models/telegram-contact.model';
 import { OtpService } from './otp.service';
+import { TelegramLoginService } from './telegram-login.service';
 
 class CustomerBlockDto {
   @IsBoolean()
@@ -105,6 +106,7 @@ export class CustomerController {
   constructor(
     private readonly otp: OtpService,
     private readonly telegram: TelegramService,
+    private readonly telegramLogin: TelegramLoginService,
     private readonly histories: CustomerHistoryService,
     @InjectModel(Customer) private readonly customers: typeof Customer,
     @InjectModel(CustomerAddress)
@@ -149,7 +151,44 @@ export class CustomerController {
   @ApiOperation({ summary: 'Tasdiqlash boti havolasi' })
   @Get('telegram')
   telegramInfo() {
-    return { enabled: this.telegram.enabled, bot_url: this.telegram.botUrl };
+    return {
+      enabled: this.telegram.enabled,
+      bot_url: this.telegram.botUrl,
+      login_enabled: this.telegramLogin.enabled,
+    };
+  }
+
+  @ApiOperation({
+    summary: 'Telegram orqali kirish: 1-qadam',
+    description:
+      "Javobdagi `url` ni shu oynada oching, `state` ni sessionStorage'da saqlang. Telegram mijozni saytga `code` va `state` bilan qaytaradi.",
+  })
+  @Throttle({
+    medium: { limit: 5, ttl: 10_000 },
+    long: { limit: 15, ttl: 60_000 },
+  })
+  @HttpCode(200)
+  @Post('telegram/start')
+  telegramStart() {
+    return this.telegramLogin.start();
+  }
+
+  @ApiOperation({
+    summary: 'Telegram orqali kirish: 2-qadam',
+    description:
+      "Javob `otp/verify` niki bilan bir xil, qo'shimcha `telegram_name` — ism maydonini to'ldirib qo'yish uchun.",
+  })
+  @Throttle({
+    medium: { limit: 5, ttl: 10_000 },
+    long: { limit: 15, ttl: 60_000 },
+  })
+  @HttpCode(200)
+  @Post('telegram/finish')
+  telegramFinish(@Body() dto: TelegramLoginDto, @Req() req: Request) {
+    return this.telegramLogin.finish(dto.code, dto.state, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
   }
 
   // ---------- Profil ----------

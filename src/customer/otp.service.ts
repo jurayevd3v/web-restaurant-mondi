@@ -171,26 +171,7 @@ export class OtpService implements OnModuleInit {
 
   /** Mijoz botda o'z kontaktini ulashdi: raqam ↔ chat bog'lanadi, kutayotgan kod yuboriladi. */
   private async handleContact(contact: TelegramContact): Promise<string> {
-    // Raqam boshqa Telegram akkauntga o'tgan bo'lsa (egasi almashgan), avvalgi
-    // egasining saytdagi barcha kirishlari bekor qilinadi
-    const previous = await this.links.findByPk(contact.phone);
-    if (previous && previous.user_id !== contact.userId) {
-      const owner = await this.customers.findOne({
-        where: { phone: contact.phone },
-      });
-      if (owner) await this.revokeAll(owner.id);
-      this.logger.warn(
-        `Raqam boshqa Telegram akkauntga o'tdi: ${maskPhone(contact.phone)} — sessiyalar bekor qilindi`,
-      );
-    }
-    await this.links.upsert({
-      phone: contact.phone,
-      chat_id: contact.chatId,
-      user_id: contact.userId,
-      username: contact.username,
-      first_name: contact.firstName,
-    });
-    this.logger.log(`Telegram ulandi: ${maskPhone(contact.phone)}`);
+    await this.linkContact(contact);
 
     const pending = await this.otps.findOne({
       where: {
@@ -212,6 +193,30 @@ export class OtpService implements OnModuleInit {
       attempts: 0,
     });
     return `Raqamingiz tasdiqlandi ✅\n\n${this.codeText(code)}`;
+  }
+
+  /** Raqam ↔ Telegram akkaunti bog'lanishini yozadi (raqamni Telegram tasdiqlagan). */
+  private async linkContact(contact: TelegramContact) {
+    // Raqam boshqa Telegram akkauntga o'tgan bo'lsa (egasi almashgan), avvalgi
+    // egasining saytdagi barcha kirishlari bekor qilinadi
+    const previous = await this.links.findByPk(contact.phone);
+    if (previous && previous.user_id !== contact.userId) {
+      const owner = await this.customers.findOne({
+        where: { phone: contact.phone },
+      });
+      if (owner) await this.revokeAll(owner.id);
+      this.logger.warn(
+        `Raqam boshqa Telegram akkauntga o'tdi: ${maskPhone(contact.phone)} — sessiyalar bekor qilindi`,
+      );
+    }
+    await this.links.upsert({
+      phone: contact.phone,
+      chat_id: contact.chatId,
+      user_id: contact.userId,
+      username: contact.username,
+      first_name: contact.firstName,
+    });
+    this.logger.log(`Telegram ulandi: ${maskPhone(contact.phone)}`);
   }
 
   /** Kodni tekshiradi, shu qurilma uchun sessiya ochadi va mijoz tokenini beradi. */
@@ -261,6 +266,34 @@ export class OtpService implements OnModuleInit {
         "Kod allaqachon ishlatilgan. Yangi kod so'rang.",
       );
 
+    return this.enter(phone, meta);
+  }
+
+  /**
+   * Telegram orqali kirish: raqamni Telegramning o'zi tasdiqlagan, kod kerak emas.
+   * Shaxsiy chatda chat_id foydalanuvchi ID siga teng.
+   */
+  async loginWithTelegram(
+    user: Omit<TelegramContact, 'chatId' | 'userId'> & {
+      userId: string | null;
+    },
+    meta: { ip?: string; userAgent?: string } = {},
+  ) {
+    if (user.userId) {
+      await this.linkContact({
+        ...user,
+        userId: user.userId,
+        chatId: user.userId,
+      });
+    }
+    return this.enter(user.phone, meta);
+  }
+
+  /** Raqam tasdiqlangan: mijozni topadi yoki yaratadi va sessiya ochadi. */
+  private async enter(
+    phone: string,
+    meta: { ip?: string; userAgent?: string },
+  ) {
     const [customer] = await this.customers.findOrCreate({
       where: { phone },
       defaults: { phone },

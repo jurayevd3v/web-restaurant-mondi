@@ -32,7 +32,7 @@ const PAYMENT_LABEL: Record<string, string> = {
   refunded: 'Qaytarilgan',
 };
 
-interface Period {
+export interface Period {
   from: Date;
   to: Date;
   type: string | null;
@@ -67,7 +67,7 @@ export class OrdersAnalyticsService {
   }
 
   /** Sanalar `stats` dagi kabi: Toshkent kuni, ikkalasi ham kiradi; berilmasa — oxirgi 30 kun. */
-  private period(fromRaw?: string, toRaw?: string, type?: string): Period {
+  period(fromRaw?: string, toRaw?: string, type?: string): Period {
     const to = toRaw ? parseFilterDate(toRaw, true) : new Date();
     const from = fromRaw
       ? parseFilterDate(fromRaw)
