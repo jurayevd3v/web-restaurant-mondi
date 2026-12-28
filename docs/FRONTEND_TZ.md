@@ -6,6 +6,11 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-28: haqiqatda necha kishi kelgani
+
+- [x] Panel, «Bronlar» va zal rejasi: «Mehmon keldi» va «Mehmon o'tirdi» bosilganda «Necha kishi keldi?» so'raladi (B4, «Necha kishi keldi»).
+- [x] Panel, «Kafega kelganlar»: kishi va stollar soni alohida, sanalmagan stollar «taxminiy» (B13).
+
 ## 2026-12-28: tashrif manbasi
 
 - [x] Sayt: `POST /visits` ga `source`, `campaign`, `referrer` qo'shiladi (A9, «Qayerdan keldi»).
@@ -905,10 +910,10 @@ URL.revokeObjectURL(a.href)
 
 Zal rejasida (`GET /staff/halls`) stol bosilganda oyna oching.
 
-**«Mehmon o'tirdi»** (kafega kelib o'tirgan mehmon) — bitta bosishda, forma shart emas:
+**«Mehmon o'tirdi»** (kafega kelib o'tirgan mehmon) — necha kishi kelgani so'raladi:
 
 ```json
-{ "table_id": 14 }
+{ "table_id": 14, "guests": 2 }
 ```
 
 Stol darhol band (`seated`) bo'ladi va operator bo'shatmaguncha saytda yaqin 2 soatga bron qilib bo'lmaydi. Kechki, masalan 4 soatdan keyingi vaqt ochiq qoladi.
@@ -935,6 +940,16 @@ Faqat `table_id` majburiy. `guests` yuborilmasa stol o'rinlari soni, `full_name`
 **Stol rangi:** sahifa ochilganda `GET /reservations?status=seated,confirmed,pending&from=<bugun>&to=<bugun>` ni (barcha sahifalarini) yuklang, `table.id` bo'yicha bo'yang: `seated` — qizil «Band», 2 soat ichida bron bo'lsa — sariq «19:00 ga bron», qolgani — yashil. `reservation:new` va `reservation:updated` hodisalarida yangilang, ularda endi `table_id` ham bor. Operatorning o'zi qilgan band `reservation:updated` bo'lib keladi, ovoz chiqmaydi.
 
 Tasdiqlansa yoki bekor qilinsa, mijozga Telegram orqali xabar boradi.
+
+### Necha kishi keldi
+
+Bronda yozilgan son (`guests`) va haqiqatda kelgan odam soni (`guests_came`) alohida saqlanadi. Mehmon o'tirganda xodimdan so'rang, son oldindan tanlanmagan bo'lsin:
+
+- **«Mehmon o'tirdi»** — `POST /reservations/staff` `{ "table_id": 14, "guests": 2 }`;
+- **«Mehmon keldi»** — `PATCH /reservations/{id}` `{ "status": "seated", "guests_came": 2 }`;
+- tuzatish (yana odam qo'shildi) — `PATCH /reservations/{id}` `{ "guests_came": 3 }`, faqat `seated` va `completed` da, aks holda 400.
+
+`guests_came` — 1 dan 50 gacha, sanalmagan bo'lsa `null`. Mijozning o'ziga berilmaydi.
 
 ### Kim band qilgan
 
@@ -1315,7 +1330,7 @@ Sanalar hisobotdagi kabi, berilmasa oxirgi 30 kun. `sort`: `spent` (ko'p xarid, 
 {
   "summary": {
     "parties": 84, "guests": 328, "booking": 6, "booking_guests": 22, "walk_in": 78, "walk_in_guests": 306,
-    "no_show": 0, "average_guests_per_day": 11.7, "best_day": { "date": "2026-12-26", "guests": 90 }
+    "no_show": 0, "estimated": 80, "average_guests_per_day": 11.7, "best_day": { "date": "2026-12-26", "guests": 90 }
   },
   "previous": { "parties": 0, "guests": 0, "booking": 0, "booking_guests": 0, "walk_in": 0, "walk_in_guests": 0, "no_show": 0 },
   "daily": [ { "date": "2026-12-26", "parties": 20, "guests": 90, "booking": 1, "booking_guests": 4, "walk_in": 19, "walk_in_guests": 86, "no_show": 0, "pickup_orders": 2, "dine_in_orders": 0 } ],
@@ -1329,6 +1344,7 @@ Sanalar hisobotdagi kabi, berilmasa oxirgi 30 kun. `sort`: `spent` (ko'p xarid, 
 | `parties` | «Band qilingan stollar» |
 | `booking`, `walk_in` | «Bron bilan» va «Bronsiz» |
 | `no_show` | «Kelmadi» |
+| `estimated` | Odam soni sanalmagan stollar: ularda bron yoki stol o'rinlari soni olingan. 0 dan katta bo'lsa «taxminiy» izohi |
 | `daily` | Grafik va jadval, mehmonsiz kunlar ham keladi. `pickup_orders`, `dine_in_orders` — o'sha kuni topshirilgan buyurtmalar, mehmonlar soniga **qo'shilmaydi** |
 | `hours` | «Qaysi vaqtda kelishadi», doim 24 ta |
 | `best_day` | `null` bo'lishi mumkin |

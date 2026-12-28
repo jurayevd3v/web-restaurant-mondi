@@ -28,6 +28,8 @@ const STATEMENTS = [
   // Bronni qaysi xodim qo'shgani va mehmonni kim o'tqazgani
   `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "created_by" JSONB`,
   `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "seated_by" JSONB`,
+  // Haqiqatda necha kishi kelgani (bronda yozilgan songa tegilmaydi)
+  `ALTER TABLE "reservations" ADD COLUMN IF NOT EXISTS "guests_came" INTEGER`,
   // Tez Yetkaz holati (webhook va GET /orders/{external_id})
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_status" VARCHAR(20)`,
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_event_at" TIMESTAMP WITH TIME ZONE`,

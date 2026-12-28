@@ -48,6 +48,7 @@ type GuestTotals = {
   walk_in: string;
   walk_in_guests: string;
   no_show: string;
+  estimated: string;
 };
 
 /** Mehmon keldi: stolga o'tirgan yoki o'tirib ketgan. */
@@ -55,14 +56,17 @@ const CAME = `r."status" IN ('seated', 'completed')`;
 /** Bronsiz kelgan: xodim yozuvni mehmon o'tirgan paytning o'zida ochgan. */
 const WALK_IN = `(r."created_by" IS NOT NULL
   AND ABS(EXTRACT(EPOCH FROM r."reserved_at" - r."createdAt")) < 120)`;
+/** Kelgan odam soni; sanalmagan bo'lsa bron yoki stoldagi son (taxminiy). */
+const PEOPLE = `COALESCE(r."guests_came", r."guests")`;
 const GUEST_COLUMNS = `
   COUNT(*) FILTER (WHERE ${CAME}) AS "parties",
-  COALESCE(SUM(r."guests") FILTER (WHERE ${CAME}), 0) AS "guests",
+  COALESCE(SUM(${PEOPLE}) FILTER (WHERE ${CAME}), 0) AS "guests",
   COUNT(*) FILTER (WHERE ${CAME} AND NOT ${WALK_IN}) AS "booking",
-  COALESCE(SUM(r."guests") FILTER (WHERE ${CAME} AND NOT ${WALK_IN}), 0) AS "booking_guests",
+  COALESCE(SUM(${PEOPLE}) FILTER (WHERE ${CAME} AND NOT ${WALK_IN}), 0) AS "booking_guests",
   COUNT(*) FILTER (WHERE ${CAME} AND ${WALK_IN}) AS "walk_in",
-  COALESCE(SUM(r."guests") FILTER (WHERE ${CAME} AND ${WALK_IN}), 0) AS "walk_in_guests",
-  COUNT(*) FILTER (WHERE r."status" = 'no_show') AS "no_show"`;
+  COALESCE(SUM(${PEOPLE}) FILTER (WHERE ${CAME} AND ${WALK_IN}), 0) AS "walk_in_guests",
+  COUNT(*) FILTER (WHERE r."status" = 'no_show') AS "no_show",
+  COUNT(*) FILTER (WHERE ${CAME} AND r."guests_came" IS NULL) AS "estimated"`;
 
 const numbers = <T extends object>(row: T) =>
   Object.fromEntries(
@@ -261,7 +265,7 @@ export class CustomerReportsService {
              FROM "orders" o
             WHERE o."status" = 'delivered' AND ${IN_PERIOD} GROUP BY 1)
          SELECT to_char(d."day", 'YYYY-MM-DD') AS "date", s."parties", s."guests",
-                s."booking", s."booking_guests", s."walk_in", s."walk_in_guests", s."no_show",
+                s."booking", s."booking_guests", s."walk_in", s."walk_in_guests", s."no_show", s."estimated",
                 o."pickup" AS "pickup_orders", o."dine_in" AS "dine_in_orders"
            FROM "days" d LEFT JOIN "seen" s ON s."day" = d."day"
            LEFT JOIN "sold" o ON o."day" = d."day" ORDER BY 1`,
@@ -269,7 +273,7 @@ export class CustomerReportsService {
       ),
       this.select<{ h: number; parties: string; guests: string }>(
         `SELECT EXTRACT(HOUR FROM r."reserved_at" AT TIME ZONE 'Asia/Tashkent')::int AS "h",
-                COUNT(*) AS "parties", SUM(r."guests") AS "guests"
+                COUNT(*) AS "parties", SUM(${PEOPLE}) AS "guests"
            FROM "reservations" r
           WHERE ${CAME} AND r."reserved_at" >= :from AND r."reserved_at" < :to GROUP BY 1`,
         { ...p },

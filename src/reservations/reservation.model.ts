@@ -54,6 +54,10 @@ export class Reservation extends Model<Reservation, Record<string, unknown>> {
   @Column({ type: DataType.INTEGER, allowNull: false })
   guests: number;
 
+  /** Haqiqatda kelgan odam soni: xodim mehmonni o'tqazganda belgilaydi. null — sanalmagan. */
+  @Column({ type: DataType.INTEGER, allowNull: true })
+  guests_came: number | null;
+
   @Column({ type: DataType.STRING(500), allowNull: true })
   comment: string | null;
 

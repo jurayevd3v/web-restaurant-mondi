@@ -138,6 +138,16 @@ class UpdateReservationDto {
   @IsIn(RESERVATION_STATUSES)
   status?: string;
 
+  @ApiPropertyOptional({
+    example: 2,
+    description: 'Haqiqatda necha kishi keldi (`seated` yoki `completed` da)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  guests_came?: number;
+
   @ApiPropertyOptional({ example: '5-stol' })
   @IsOptional()
   @IsString()
@@ -182,7 +192,10 @@ class StaffReservationDto {
   @IsISO8601({ strict: true })
   reserved_at?: string;
 
-  @ApiPropertyOptional({ description: 'Yuborilmasa — stol o‘rinlari soni' })
+  @ApiPropertyOptional({
+    description:
+      'Mehmon hozir o‘tirsa — haqiqatda kelgan odam soni. Yuborilmasa stol o‘rinlari soni yoziladi va hisobotda taxminiy bo‘ladi',
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -243,7 +256,7 @@ export class ReservationsService {
    * `source` — `site` yoki `staff`. Xodim ma'lumotlari mijozga berilmaydi.
    */
   view(r: Reservation, forCustomer = false) {
-    const { table, staff_note, created_by, seated_by, ...rest } =
+    const { table, staff_note, created_by, seated_by, guests_came, ...rest } =
       r.toJSON() as unknown as Record<string, unknown> & {
         table?: {
           id: number;
@@ -262,6 +275,7 @@ export class ReservationsService {
             source: r.source,
             created_by: created_by ?? null,
             seated_by: seated_by ?? null,
+            guests_came: guests_came ?? null,
           }),
       table:
         r.table_id && table
@@ -428,6 +442,7 @@ export class ReservationsService {
           customer_phone: phone,
           reserved_at: at,
           guests: dto.guests ?? table.seats ?? 1,
+          guests_came: dto.reserved_at ? null : dto.guests ?? null,
           status: dto.reserved_at
             ? ReservationStatus.CONFIRMED
             : ReservationStatus.SEATED,
@@ -557,6 +572,19 @@ export class ReservationsService {
       );
     }
     if (seating) changes.seated_by = staff;
+    const came =
+      status === ReservationStatus.SEATED ||
+      status === ReservationStatus.COMPLETED;
+    if (dto.guests_came !== undefined) {
+      if (!came)
+        throw new BadRequestException(
+          'Odam soni faqat mehmon kelganda belgilanadi',
+        );
+      changes.guests_came = dto.guests_came;
+    } else if (!came && r.guests_came !== null) {
+      // «Keldi» xato bosilgan ekan: son ham bekor bo'ladi
+      changes.guests_came = null;
+    }
     await r.update(changes, { transaction: t });
     return r;
   }
