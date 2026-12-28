@@ -39,4 +39,12 @@ export class SiteEvent extends Model<SiteEvent, Record<string, unknown>> {
 
   @Column({ type: DataType.STRING(2), allowNull: false })
   lang: string;
+
+  /** instagram, google, telegram_bot, direct... null — sayt manbani yubormagan (eski yozuv). */
+  @Column({ type: DataType.STRING(40), allowNull: true })
+  source: string | null;
+
+  /** Havoladagi reklama nomi (utm_campaign). */
+  @Column({ type: DataType.STRING(60), allowNull: true })
+  campaign: string | null;
 }

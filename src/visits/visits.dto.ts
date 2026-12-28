@@ -6,8 +6,11 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
+  IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
@@ -47,6 +50,26 @@ export class TrackDto {
   @ApiProperty({ enum: LANGS })
   @IsIn(LANGS)
   lang: string;
+
+  @ApiPropertyOptional({ description: 'Havoladagi utm_source' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  source?: string;
+
+  @ApiPropertyOptional({ description: 'Havoladagi utm_campaign' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  campaign?: string;
+
+  @ApiPropertyOptional({
+    description: "Oldingi sayt domeni, to'liq manzil emas. Bo'lmasa bo'sh satr",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  referrer?: string;
 
   @ApiProperty({ type: [TrackEventDto] })
   @IsArray()

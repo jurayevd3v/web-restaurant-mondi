@@ -33,6 +33,9 @@ const STATEMENTS = [
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "partner_event_at" TIMESTAMP WITH TIME ZONE`,
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "eta_min" INTEGER`,
   `ALTER TABLE "order_dispatches" ADD COLUMN IF NOT EXISTS "last_checked_at" TIMESTAMP WITH TIME ZONE`,
+  // Tashrif qayerdan kelgani
+  `ALTER TABLE "site_events" ADD COLUMN IF NOT EXISTS "source" VARCHAR(40)`,
+  `ALTER TABLE "site_events" ADD COLUMN IF NOT EXISTS "campaign" VARCHAR(60)`,
   // Kuryer roli bekor qilingan (yetkazish Tez Yetkazda): eski akkauntlar o'chirilmaydi, faqat yopiladi
   `UPDATE "admin" SET "is_active" = false, "token_version" = "token_version" + 1 WHERE "role" = 'COURIER' AND "is_active"`,
   `CREATE INDEX IF NOT EXISTS "menu_category_id_idx" ON "menu" ("category_id")`,

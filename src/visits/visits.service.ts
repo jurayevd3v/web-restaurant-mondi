@@ -10,6 +10,7 @@ import { Op, QueryTypes } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { parseFilterDate } from '../common/work-hours';
 import { DEVICES, LANGS, SiteEvent } from './site-event.model';
+import { cleanTag, visitSource } from './visit-source';
 import { TrackDto } from './visits.dto';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -18,6 +19,7 @@ const MAX_DAYS = 366;
 const KEEP_DAYS = 2 * MAX_DAYS;
 const ONLINE_MS = 5 * 60_000;
 const DISH_LIMIT = 30;
+const SOURCE_LIMIT = 30;
 /** Kamida shuncha marta ochilib, savatga shu foizdan kam tushgan taom e'tibor talab qiladi. */
 const ATTENTION_VIEWS = 20;
 const ATTENTION_PERCENT = 5;
@@ -65,6 +67,8 @@ export class VisitsService implements OnModuleInit, OnModuleDestroy {
 
   async track(dto: TrackDto, userAgent?: string) {
     if (!userAgent || BOT.test(userAgent)) return;
+    const source = visitSource(dto, userAgent);
+    const campaign = cleanTag(dto.campaign, 60);
     await this.events.bulkCreate(
       dto.events.map((e) => ({
         visitor_id: dto.visitor_id,
@@ -73,6 +77,8 @@ export class VisitsService implements OnModuleInit, OnModuleDestroy {
         lang: dto.lang,
         type: e.type,
         menu_id: e.menu_id ?? null,
+        source,
+        campaign,
       })),
     );
   }
@@ -240,30 +246,73 @@ export class VisitsService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  /** Tashriflar qayerdan kelgani; `campaign` bilan — belgili havolalar bo'yicha. */
+  private async sources(p: Period, campaign = false) {
+    const rows = await this.select<Record<string, string | null>>(
+      `WITH "s" AS (
+         SELECT "session_id", MIN("visitor_id"::text) AS "visitor",
+                (ARRAY_AGG("source" ORDER BY "id") FILTER (WHERE "source" IS NOT NULL))[1] AS "source",
+                (ARRAY_AGG("campaign" ORDER BY "id") FILTER (WHERE "campaign" IS NOT NULL))[1] AS "campaign",
+                BOOL_OR("type" = 'cart') AS "cart", BOOL_OR("type" = 'order') AS "order"
+           FROM "site_events" WHERE "createdAt" >= :from AND "createdAt" < :to
+          GROUP BY "session_id")
+       SELECT COALESCE("source", 'unknown') AS "source", ${campaign ? '"campaign",' : ''}
+              COUNT(DISTINCT "visitor") AS "visitors", COUNT(*) AS "sessions",
+              COUNT(*) FILTER (WHERE "cart") AS "carts",
+              COUNT(*) FILTER (WHERE "order") AS "orders"
+         FROM "s" ${campaign ? 'WHERE "campaign" IS NOT NULL' : ''}
+        GROUP BY ${campaign ? '1, 2' : '1'}
+        ORDER BY "sessions" DESC, 1 LIMIT ${SOURCE_LIMIT}`,
+      p,
+    );
+    return rows.map((r) => ({
+      source: r.source,
+      ...(campaign && { campaign: r.campaign }),
+      visitors: Number(r.visitors),
+      sessions: Number(r.sessions),
+      cart_sessions: Number(r.carts),
+      order_sessions: Number(r.orders),
+      conversion_percent: percent(Number(r.orders), Number(r.sessions)),
+    }));
+  }
+
   async stats(fromRaw?: string, toRaw?: string) {
     const p = this.period(fromRaw, toRaw);
     const before = {
       from: new Date(2 * p.from.getTime() - p.to.getTime()),
       to: p.from,
     };
-    const [now, prev, returning, daily, hours, dishes, devices, langs, online] =
-      await Promise.all([
-        this.totals(p),
-        this.totals(before),
-        this.returning(p),
-        this.daily(p),
-        this.hours(p),
-        this.dishes(p),
-        this.split('device', DEVICES, p),
-        this.split('lang', LANGS, p),
-        this.events.count({
-          distinct: true,
-          col: 'visitor_id',
-          where: {
-            createdAt: { [Op.gte]: new Date(Date.now() - ONLINE_MS) },
-          },
-        }),
-      ]);
+    const [
+      now,
+      prev,
+      returning,
+      daily,
+      hours,
+      dishes,
+      devices,
+      langs,
+      sources,
+      campaigns,
+      online,
+    ] = await Promise.all([
+      this.totals(p),
+      this.totals(before),
+      this.returning(p),
+      this.daily(p),
+      this.hours(p),
+      this.dishes(p),
+      this.split('device', DEVICES, p),
+      this.split('lang', LANGS, p),
+      this.sources(p),
+      this.sources(p, true),
+      this.events.count({
+        distinct: true,
+        col: 'visitor_id',
+        where: {
+          createdAt: { [Op.gte]: new Date(Date.now() - ONLINE_MS) },
+        },
+      }),
+    ]);
     return {
       ...p,
       online_now: online,
@@ -275,6 +324,8 @@ export class VisitsService implements OnModuleInit, OnModuleDestroy {
       dishes,
       devices,
       langs,
+      sources,
+      campaigns,
     };
   }
 }

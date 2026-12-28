@@ -6,6 +6,12 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 - Swagger (lokal backend ishga tushirilganda): `http://localhost:3000/api/docs`
 - Barcha summalar — butun so'mda. Barcha vaqtlar — ISO 8601 (UTC yoki `+05:00` bilan).
 
+## 2026-12-28: tashrif manbasi
+
+- [x] Sayt: `POST /visits` ga `source`, `campaign`, `referrer` qo'shiladi (A9, «Qayerdan keldi»).
+- [x] Panel, «Tashriflar»: «Qayerdan kelishadi» va reklama havolasi yasash (B11).
+- [x] Panel: mijozlar hisoboti (B12) «Hisobot»dan «Mijozlar» bo'limiga ko'chdi.
+
 ## 2026-12-28: bron vaqti, Telegram orqali kirish, mijozlar hisoboti
 
 - [ ] **Sayt (avval shu):** bron vaqtlari 07:00 dan ko'rinsin. Hozir oyna «Kechqurun» bo'limida ochiladi va mijoz faqat 17:00–23:00 ni ko'radi (A5, «Vaqtlar ro'yxati»).
@@ -575,6 +581,16 @@ Faqat saytda. `/panel` sahifalarida **yubormang**. Telefon, ism, manzil va qidir
 | `order` | `POST /orders` muvaffaqiyatli javob berganda, to'lov sahifasiga o'tishdan **oldin** | — |
 
 `device`: `mobile`, `tablet`, `desktop`. `lang`: `uz`, `ru`. Bitta so'rovda 1–20 ta harakat.
+
+**Qayerdan keldi.** Uchta ixtiyoriy maydon, bitta tashrif davomida o'zgarmaydi:
+
+| Maydon | Qiymat |
+|---|---|
+| `source` | Havoladagi `utm_source` |
+| `campaign` | Havoladagi `utm_campaign` |
+| `referrer` | `document.referrer` ning **faqat domeni**, masalan `l.instagram.com`. Yo'q bo'lsa `""` |
+
+Manbani backend aniqlaydi: belgi → domen → ilova brauzeri (Instagram, Facebook, TikTok) → `direct`. Boshqa `utm_source` bilan kelish yangi tashrif boshlaydi. Havola namunasi: `https://mondicafe.uz/?utm_source=instagram&utm_campaign=yangi-yil`.
 
 ```ts
 // lib/track.ts
@@ -1230,7 +1246,9 @@ Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttas
   "hours": [ { "hour": 0, "sessions": 4 } ],
   "dishes": [ { "menu_id": 314, "name": "Фондю с вафлями", "views": 124, "carts": 0, "cart_percent": 0, "attention": true } ],
   "devices": [ { "device": "mobile", "sessions": 474 }, { "device": "tablet", "sessions": 0 }, { "device": "desktop", "sessions": 266 } ],
-  "langs": [ { "lang": "uz", "sessions": 700 }, { "lang": "ru", "sessions": 40 } ]
+  "langs": [ { "lang": "uz", "sessions": 700 }, { "lang": "ru", "sessions": 40 } ],
+  "sources": [ { "source": "instagram", "visitors": 310, "sessions": 402, "cart_sessions": 30, "order_sessions": 12, "conversion_percent": 3 } ],
+  "campaigns": [ { "source": "instagram", "campaign": "yangi-yil", "visitors": 80, "sessions": 95, "cart_sessions": 9, "order_sessions": 4, "conversion_percent": 4.2 } ]
 }
 ```
 
@@ -1246,6 +1264,8 @@ Ochish: `{ "delivery": { "is_open": true } }`. Hammasini to'xtatish — to'rttas
 | `daily` | Grafik, tashrifsiz kunlar ham keladi |
 | `hours` | Tashrif boshlangan soat, doim 24 ta |
 | `dishes` | Jadval: ko'rilgan, savatga tushgan, foiz. `cart_percent` — sahifasini ochganlardan nechtasi qo'shgani |
+| `sources` | «Qayerdan kelishadi»: `instagram`, `facebook`, `telegram`, `telegram_bot`, `tiktok`, `youtube`, `google`, `yandex`, `direct` (manzilni o'zi yozgan yoki manba noma'lum), `unknown` (hisob yoqilgunga qadar), boshqasi — belgi yoki domen |
+| `campaigns` | `utm_campaign` li havolalar bo'yicha natija |
 | `dishes[].attention` | `true` — sariq belgi: «Ko'p ko'riladi, kam olinadi. Narxi, rasmi yoki tavsifini ko'ring». Bunday taomlarni alohida blokda tepaga chiqaring |
 
 Hisobot bo'sh bo'lsa (`sessions: 0`): «Hali ma'lumot yo'q».
