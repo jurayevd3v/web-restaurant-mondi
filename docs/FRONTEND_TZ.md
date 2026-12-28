@@ -965,7 +965,7 @@ Bronda yozilgan son (`guests`) va haqiqatda kelgan odam soni (`guests_came`) alo
 
 | Maydon | Ma'nosi |
 |---|---|
-| `source` | `site` — mijoz saytdan bron qilgan, `staff` — xodim qo'lda qo'shgan |
+| `source` | `site` — mijoz saytdan bron qilgan, `staff` — xodim qo'lda qo'shgan, `tablet` — mehmon kafedagi planshetda o'zi belgilagan (`created_by.role: "TABLET"`, `name` — planshet nomi) |
 | `created_by` | Bronni qo'shgan xodim. `source: "site"` da `null` |
 | `seated_by` | «Mehmon o'tirdi» ni bosgan xodim. Hali o'tirmagan bo'lsa `null` |
 
@@ -973,6 +973,7 @@ Bron kartochkasida va zal rejasida stol bosilganda ko'rsating:
 
 - `source: "site"` — ko'k belgi **«Saytdan»**;
 - `source: "staff"` — sariq belgi **«Operator: Nodira»** yoki **«Admin: Aziz»** (`role`: `OPERATOR` — Operator, `ADMIN` — Admin, `SUPER_ADMIN` — Super admin);
+- `source: "tablet"` — ko'k belgi **«Planshetdan: Planshet 5»**;
 - `seated_by` bo'lsa va `created_by` dan boshqa odam bo'lsa — qo'shimcha qator **«O'tqazdi: Aziz (admin)»**.
 
 2026-12-25 gacha qo'lda qo'shilgan bronlarda `source: "staff"`, lekin `created_by` `null` — bunda **«Xodim qo'shgan»** deb yozing. Bu maydonlar mijozga (`/reservations/my`) berilmaydi. Ularni so'rovda yubormang, server tokendan o'zi aniqlaydi.

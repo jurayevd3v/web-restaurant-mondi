@@ -1,6 +1,8 @@
 # Mondi Cafe — planshet ilovasi uchun API
 
-Planshet kafeda **menyuni ko'rsatadi**: kategoriya → ichidagi taomlar. Buyurtma, bron va mijoz profili ilovada yo'q, ular saytda.
+Planshet kafeda **menyuni ko'rsatadi**: kategoriya → ichidagi taomlar. Buyurtma va mijoz profili ilovada yo'q, ular saytda.
+
+> **2026-12-28:** stol tanlash, bron va ilovaning o'zi yangilanishi qo'shiladi — [planshet-bron/PLANSHET_BRON.md](planshet-bron/PLANSHET_BRON.md).
 
 Ilova **internetsiz ishlaydi**. Xodim bir marta internetga ulab login qiladi, ilova menyu, rasmlar va dizaynni yuklab oladi. Keyin internet faqat yangilash uchun kerak.
 

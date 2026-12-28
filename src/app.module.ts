@@ -27,6 +27,7 @@ import { TelegramModule } from './telegram/telegram.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { Menu } from './menu/models/menu.model';
 import { HallsModule } from './halls/halls.module';
+import { TabletModule } from './tablet/tablet.module';
 import { ThemeModule } from './theme/theme.module';
 import { VisitsModule } from './visits/visits.module';
 
@@ -108,6 +109,7 @@ import { VisitsModule } from './visits/visits.module';
     PaymentsModule,
     PartnersModule,
     HallsModule,
+    TabletModule,
     ThemeModule,
     VisitsModule,
   ],

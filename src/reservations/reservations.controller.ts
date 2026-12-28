@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Get,
   HttpCode,
@@ -71,10 +72,12 @@ import {
   Reservation,
   RESERVATION_STATUSES,
   ReservationStatus,
+  TABLET,
 } from './reservation.model';
 
 const PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
+const TABLET_UNDO_MS = 5 * 60_000;
 const MAX_ACTIVE_PER_CUSTOMER = 3;
 
 class CreateReservationDto {
@@ -301,33 +304,7 @@ export class ReservationsService {
 
   async create(customer: AuthCustomer, dto: CreateReservationDto) {
     await this.ordering.assertOpen('booking');
-    const at = new Date(dto.reserved_at);
-    const ahead = at.getTime() - Date.now();
-    if (
-      Number.isNaN(ahead) ||
-      ahead < 30 * 60_000 ||
-      ahead > 30 * 24 * 60 * 60_000
-    ) {
-      throw new BadRequestException(
-        'Bron vaqti kamida 30 daqiqadan keyin va 30 kundan oshmasligi kerak',
-      );
-    }
-    if (at.getUTCMinutes() % 30 !== 0 || at.getUTCSeconds() !== 0) {
-      throw new BadRequestException(
-        'Bron vaqti 30 daqiqalik oraliqda bo‘lishi kerak (masalan 19:00, 19:30)',
-      );
-    }
-    if (
-      !isWithinWorkHours(
-        at,
-        this.config.get('WORK_OPEN'),
-        this.config.get('WORK_CLOSE'),
-      )
-    ) {
-      throw new BadRequestException(
-        'Bron vaqti kafe ish vaqtiga to‘g‘ri kelmaydi',
-      );
-    }
+    const at = this.bookingTime(dto.reserved_at);
     const active = await this.repo.count({
       where: {
         customer_id: customer.id,
@@ -391,6 +368,47 @@ export class ReservationsService {
       return r;
     });
 
+    this.announce(reservation);
+    return this.view(
+      await this.repo.findByPk(reservation.id, { include: this.include }),
+      true,
+    );
+  }
+
+  /** Mijoz tanlagan bron vaqti: oraliq, qadam va ish vaqti tekshiriladi. */
+  private bookingTime(value: string) {
+    const at = new Date(value);
+    const ahead = at.getTime() - Date.now();
+    if (
+      Number.isNaN(ahead) ||
+      ahead < 30 * 60_000 ||
+      ahead > 30 * 24 * 60 * 60_000
+    ) {
+      throw new BadRequestException(
+        'Bron vaqti kamida 30 daqiqadan keyin va 30 kundan oshmasligi kerak',
+      );
+    }
+    if (at.getUTCMinutes() % 30 !== 0 || at.getUTCSeconds() !== 0) {
+      throw new BadRequestException(
+        'Bron vaqti 30 daqiqalik oraliqda bo‘lishi kerak (masalan 19:00, 19:30)',
+      );
+    }
+    if (
+      !isWithinWorkHours(
+        at,
+        this.config.get('WORK_OPEN'),
+        this.config.get('WORK_CLOSE'),
+      )
+    ) {
+      throw new BadRequestException(
+        'Bron vaqti kafe ish vaqtiga to‘g‘ri kelmaydi',
+      );
+    }
+    return at;
+  }
+
+  /** Yangi bron: panelda ovoz va kafe guruhiga xabar. */
+  private announce(reservation: Reservation) {
     this.realtime.reservation('reservation:new', reservation);
     const chatId = (
       this.config.get<string>('TELEGRAM_ORDERS_CHAT_ID') ?? ''
@@ -400,8 +418,11 @@ export class ReservationsService {
         chatId,
         [
           `🍽 Yangi bron №${reservation.id}`,
-          `🕒 ${at.toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })} · ${reservation.guests} kishi`,
+          `🕒 ${reservation.reserved_at.toLocaleString('ru-RU', { timeZone: 'Asia/Tashkent' })} · ${reservation.guests} kishi`,
           `👤 ${reservation.customer_name}, ${reservation.customer_phone}`,
+          reservation.source === 'tablet'
+            ? `📱 ${reservation.created_by.name}`
+            : null,
           reservation.table_label ? `🪑 ${reservation.table_label}` : null,
           reservation.comment ? `💬 ${reservation.comment}` : null,
           reservation.order_id
@@ -412,8 +433,131 @@ export class ReservationsService {
           .join('\n'),
       );
     }
+  }
+
+  /** Mehmon planshetda stolni tanlab o'tirdi: stol darhol band, odam soni aniq. */
+  async seatFromTablet(
+    dto: { table_id: number; guests: number },
+    tablet: { id: number; name: string },
+  ) {
+    const by = { id: tablet.id, name: tablet.name, role: TABLET };
+    const now = new Date();
+    const r = await this.sequelize.transaction(async (t) => {
+      const { table, hall } = await this.halls.lockTable(dto.table_id, t);
+      if (!hall.is_public) throw new BadRequestException('Stol topilmadi');
+      await this.halls.assertFreeForStaff(table.id, now, t);
+      return this.repo.create(
+        {
+          customer_id: null,
+          customer_name: 'Mehmon',
+          customer_phone: '',
+          reserved_at: now,
+          guests: dto.guests,
+          guests_came: dto.guests,
+          status: ReservationStatus.SEATED,
+          created_by: by,
+          seated_by: by,
+          table_id: table.id,
+          table_label: this.tableLabel(hall, table),
+        },
+        { transaction: t },
+      );
+    });
+    this.realtime.reservation('reservation:updated', r);
+    return this.forTablet(r.id);
+  }
+
+  /** Planshetdan oldindan bron: telefon tekshirilmagan, shuning uchun operator tasdiqlaydi. */
+  async bookFromTablet(
+    dto: {
+      table_id?: number;
+      reserved_at: string;
+      guests: number;
+      full_name: string;
+      phone: string;
+      comment?: string;
+    },
+    tablet: { id: number; name: string },
+  ) {
+    await this.ordering.assertOpen('booking');
+    const at = this.bookingTime(dto.reserved_at);
+    const phone = normalizeUzPhone(dto.phone);
+    if (!phone) throw new BadRequestException('Telefon raqami noto‘g‘ri');
+    const fullName = dto.full_name.trim();
+    if (fullName.length < 2) throw new BadRequestException('Ismni kiriting');
+    const active = await this.repo.count({
+      where: {
+        customer_phone: phone,
+        status: [ReservationStatus.PENDING, ReservationStatus.CONFIRMED],
+        reserved_at: { [Op.gt]: new Date() },
+      },
+    });
+    if (active >= MAX_ACTIVE_PER_CUSTOMER)
+      throw new HttpException(
+        `Bu raqamda ${active} ta faol bron bor. Xodimga murojaat qiling.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    const r = await this.sequelize.transaction(async (t) => {
+      let label: string | null = null;
+      if (dto.table_id !== undefined) {
+        const { table, hall } = await this.halls.lockTable(dto.table_id, t);
+        if (!hall.is_public || !table.is_bookable)
+          throw new BadRequestException('Bu stolni band qilib bo‘lmaydi');
+        if (table.seats < dto.guests)
+          throw new BadRequestException(`Bu stol ${table.seats} kishilik`);
+        await this.halls.assertFreeForStaff(table.id, at, t);
+        label = this.tableLabel(hall, table);
+      }
+      return this.repo.create(
+        {
+          customer_id: null,
+          customer_name: fullName,
+          customer_phone: phone,
+          reserved_at: at,
+          guests: dto.guests,
+          comment: dto.comment?.trim() || null,
+          created_by: { id: tablet.id, name: tablet.name, role: TABLET },
+          table_id: dto.table_id ?? null,
+          table_label: label,
+        },
+        { transaction: t },
+      );
+    });
+    this.announce(r);
+    return this.forTablet(r.id);
+  }
+
+  /** «Xato bosdim»: faqat shu planshetning yangi yozuvi, operator hali tegmagan bo'lsa. */
+  async undoFromTablet(id: number, tablet: { id: number }) {
+    const r = await this.sequelize.transaction(async (t) => {
+      const row = await this.repo.findByPk(id, {
+        lock: t.LOCK.UPDATE,
+        transaction: t,
+      });
+      if (row?.source !== 'tablet' || row.created_by.id !== tablet.id)
+        throw new NotFoundException('Bron topilmadi');
+      const created = (row.get('createdAt') as Date).getTime();
+      const open = [ReservationStatus.SEATED, ReservationStatus.PENDING];
+      if (
+        !open.includes(row.status as never) ||
+        Date.now() - created > TABLET_UNDO_MS
+      )
+        throw new ConflictException({
+          message: 'Endi bekor qilib bo‘lmaydi. Xodimga ayting.',
+          error: 'TooLate',
+        });
+      return row.update(
+        { status: ReservationStatus.CANCELLED, guests_came: null },
+        { transaction: t },
+      );
+    });
+    this.realtime.reservation('reservation:updated', r);
+    return this.forTablet(r.id);
+  }
+
+  private async forTablet(id: number) {
     return this.view(
-      await this.repo.findByPk(reservation.id, { include: this.include }),
+      await this.repo.findByPk(id, { include: this.include }),
       true,
     );
   }

@@ -20,7 +20,7 @@ interface ReservationLike {
   table_id: number | null;
   guests: number;
   customer_name: string;
-  source: 'site' | 'staff';
+  source: 'site' | 'staff' | 'tablet';
 }
 
 /**

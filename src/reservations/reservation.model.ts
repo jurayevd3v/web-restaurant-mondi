@@ -22,6 +22,8 @@ export const ReservationStatus = {
   /** Mehmon kelmadi. */
   NO_SHOW: 'no_show',
 } as const;
+/** `created_by.role`: yozuvni xodim emas, kafedagi planshetda mehmonning o'zi ochgan. */
+export const TABLET = 'TABLET';
 export const RESERVATION_STATUSES = Object.values(ReservationStatus);
 
 @Table({
@@ -94,8 +96,9 @@ export class Reservation extends Model<Reservation, Record<string, unknown>> {
   @Column({ type: DataType.INTEGER, allowNull: true })
   order_id: number | null;
 
-  /** Qayerdan kelgan: saytdagi bronda mijoz akkaunti bo'ladi, xodim qo'shganida — yo'q. */
-  get source(): 'site' | 'staff' {
+  /** Qayerdan kelgan: saytdagi bronda mijoz akkaunti bo'ladi, xodim yoki planshet qo'shganida — yo'q. */
+  get source(): 'site' | 'staff' | 'tablet' {
+    if (this.created_by?.role === TABLET) return 'tablet';
     return this.created_by || !this.customer_id ? 'staff' : 'site';
   }
 }
