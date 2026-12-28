@@ -180,7 +180,8 @@ export class TelegramLoginService {
     const json = (await res.json().catch(() => ({}))) as T & {
       error?: string;
     };
-    if (!res.ok) {
+    // Telegram xatoni 200 holati bilan ham qaytaradi: {"error":"invalid_grant"}
+    if (!res.ok || json.error) {
       // Kod va kalitlar logga tushmaydi, faqat xato turi
       this.logger.warn(
         `Telegram ${path}: ${res.status} ${String(json.error ?? '').slice(0, 60)}`,
