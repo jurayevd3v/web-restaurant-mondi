@@ -902,7 +902,7 @@ URL.revokeObjectURL(a.href)
 
 ## B4. Bronlar (OPERATOR, ADMIN, SUPER_ADMIN)
 
-- `GET /reservations?status=pending,confirmed&from=...&to=...&page=1`
+- `GET /reservations?status=pending,confirmed&from=...&to=...&page=1&limit=100` — `limit` 1 dan 100 gacha, yuborilmasa 20
 - `PATCH /reservations/{id}` — `{ "status"?: "confirmed", "table_id"?: 14, "table_label"?: "5-stol", "staff_note"?: "...", "force"?: true }`
 - `POST /reservations/staff` — operator stolni o'zi band qiladi
 

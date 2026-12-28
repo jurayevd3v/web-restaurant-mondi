@@ -12,6 +12,7 @@ export function paginated<T>(
   page: number,
   total_count: number,
   extra: object = {},
+  page_size = PAGE_SIZE,
 ) {
   return {
     status: 200,
@@ -21,7 +22,7 @@ export function paginated<T>(
       records,
       pagination: {
         currentPage: page,
-        total_pages: Math.ceil(total_count / PAGE_SIZE),
+        total_pages: Math.ceil(total_count / page_size),
         total_count,
       },
     },

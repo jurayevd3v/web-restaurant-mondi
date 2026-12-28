@@ -579,7 +579,14 @@ export class OrdersService {
       limit: STAFF_PAGE_SIZE,
     });
     return {
-      ...paginated('Orders retrieved successfully', rows, page, count),
+      ...paginated(
+        'Orders retrieved successfully',
+        rows,
+        page,
+        count,
+        {},
+        STAFF_PAGE_SIZE,
+      ),
       page_size: STAFF_PAGE_SIZE,
     };
   }

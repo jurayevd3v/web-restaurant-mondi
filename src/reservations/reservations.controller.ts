@@ -74,6 +74,7 @@ import {
 } from './reservation.model';
 
 const PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
 const MAX_ACTIVE_PER_CUSTOMER = 3;
 
 class CreateReservationDto {
@@ -493,11 +494,17 @@ export class ReservationsService {
 
   async list(query: {
     page?: string;
+    limit?: string;
     status?: string;
     from?: string;
     to?: string;
   }) {
     const page = toPage(query.page);
+    const asked = Number(query.limit);
+    const size =
+      Number.isInteger(asked) && asked > 0
+        ? Math.min(asked, MAX_PAGE_SIZE)
+        : PAGE_SIZE;
     const where: WhereOptions = {};
     const statuses = (query.status ?? '')
       .split(',')
@@ -513,8 +520,8 @@ export class ReservationsService {
       where,
       include: this.include,
       order: [['reserved_at', 'ASC']],
-      offset: (page - 1) * PAGE_SIZE,
-      limit: PAGE_SIZE,
+      offset: (page - 1) * size,
+      limit: size,
     });
     return {
       ...paginated(
@@ -522,8 +529,10 @@ export class ReservationsService {
         rows.map((r) => this.view(r)),
         page,
         count,
+        {},
+        size,
       ),
-      page_size: PAGE_SIZE,
+      page_size: size,
     };
   }
 
@@ -665,11 +674,12 @@ export class ReservationsController {
   @Get()
   list(
     @Query('page') page?: string,
+    @Query('limit') limit?: string,
     @Query('status') status?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    return this.service.list({ page, status, from, to });
+    return this.service.list({ page, limit, status, from, to });
   }
 
   @ApiOperation({
