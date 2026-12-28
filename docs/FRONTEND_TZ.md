@@ -10,6 +10,7 @@ Backend yangilandi: buyurtma, stol band qilish, mijoz profili (Telegram kodi bil
 
 - [ ] **Sayt (avval shu):** bron vaqtlari 07:00 dan ko'rinsin. Hozir oyna «Kechqurun» bo'limida ochiladi va mijoz faqat 17:00–23:00 ni ko'radi (A5, «Vaqtlar ro'yxati»).
 - [ ] **Sayt:** «Telegram orqali kirish» tugmasi, kod yozmasdan bir bosishda (A1, «Telegram orqali kirish»).
+  Serverda **yoqilgan** (`login_enabled: true`), shuning uchun tugma va `/auth/telegram` sahifasi bitta push'da chiqsin: faqat tugma chiqsa, mijoz Telegramdan qaytganda 404 ko'radi.
 - [ ] Panel, «Hisobot»: «Mijozlar» bo'limi — kim, nima, qanday va qayerdan buyurtma qilgani (B12).
 - [ ] Panel, «Hisobot»: «Kafega kelganlar» bo'limi — har kuni necha mehmon kelgani (B13).
 
