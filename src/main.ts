@@ -7,6 +7,7 @@ import * as cookieParser from 'cookie-parser';
 import { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { Server } from 'http';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'net';
 import { extname } from 'path';
 import { AppModule } from './app.module';
 import { UPLOAD_ROOT } from './files/files.service';
@@ -17,6 +18,8 @@ import { setupSwagger } from './swagger';
 
 // Tashqi so'rovlar (Telegram) uchun avval IPv4: serverda IPv6 chiqishi ishlamasligi mumkin
 setDefaultResultOrder('ipv4first');
+// Node IPv4 ga atigi 250 ms beradi, keyin IPv6 ga o'tadi va so'rov yiqiladi: sekin tarmoqda kod va kirish yo'qolmasin
+setDefaultAutoSelectFamilyAttemptTimeout(5000);
 
 const logger = new Logger('Bootstrap');
 

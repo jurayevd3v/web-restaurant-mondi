@@ -172,7 +172,8 @@ export class TelegramLoginService {
         signal: AbortSignal.timeout(10_000),
       });
     } catch (e) {
-      this.logger.warn(`Telegram ${path}: ${(e as Error).name}`);
+      const { name, cause } = e as Error & { cause?: { code?: string } };
+      this.logger.warn(`Telegram ${path}: ${name} ${cause?.code ?? ''}`);
       throw new ServiceUnavailableException(
         "Telegram javob bermadi. Birozdan keyin urinib ko'ring.",
       );
