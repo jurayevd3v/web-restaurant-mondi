@@ -16,7 +16,7 @@ Papkada: `mondi-hall.html` (3D zal), uchta rasm (namuna).
 
 | So'rov | Vazifasi | Token |
 |---|---|---|
-| `POST /tablet/register` | Planshetni ulash, bir marta | xodim tokeni (ADMIN, SUPER_ADMIN) |
+| `POST /tablet/register` | Planshetni ulash, bir marta | xodim tokeni (OPERATOR, ADMIN, SUPER_ADMIN) |
 | `GET /halls` | Zallar va stollar | — |
 | `GET /halls/busy?at=...` | Shu vaqtga band stollar | — |
 | `GET /ordering` | Bron qabul qilinyaptimi | — |
@@ -29,7 +29,7 @@ Papkada: `mondi-hall.html` (3D zal), uchta rasm (namuna).
 
 Mehmon login qilmaydi. Planshet umumiy, shuning uchun mijoz akkaunti unda ochiq qolib ketmasligi kerak. Buning o'rniga **planshetning o'zi** bir marta ulanadi:
 
-1. Xodim odatdagidek kiradi: `POST /admin/login` (super admin bo'lsa Telegram kodi bilan).
+1. Xodim odatdagidek kiradi: `POST /admin/login` (OPERATOR, ADMIN yoki SUPER_ADMIN). Super admin bo'lsa javobda token emas, `login_token` keladi: Telegram kodini kiritadigan oyna chiqaring (`MOBILE_API.md`). Ilovada rolni tekshirib to'smang, buni server hal qiladi.
 2. Xodimdan planshet nomini so'rang: «Planshet 5».
 3. `POST /tablet/register`, `Authorization: Bearer <access_token>`:
 

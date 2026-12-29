@@ -33,6 +33,7 @@ import {
 import { randomBytes } from 'crypto';
 import { readFile } from 'fs/promises';
 import { resolve } from 'path';
+import { ORDER_STAFF_ROLES } from '../admin/admin-roles';
 import { Auth } from '../decorators/auth.decorator';
 import { UPLOAD_ROOT } from '../files/files.service';
 import { ReservationsService } from '../reservations/reservations.controller';
@@ -172,11 +173,11 @@ export class TabletController {
   ) {}
 
   @ApiOperation({
-    summary: 'Planshetni ulash (ADMIN, SUPER_ADMIN)',
+    summary: 'Planshetni ulash (OPERATOR, ADMIN, SUPER_ADMIN)',
     description:
       'Javobdagi `tablet_token` faqat bir marta ko‘rinadi va muddatsiz. Keyingi `/tablet` so‘rovlarida `Bearer` sifatida yuboriladi.',
   })
-  @Auth()
+  @Auth(...ORDER_STAFF_ROLES)
   @Post('register')
   register(@Body() dto: RegisterTabletDto) {
     return this.service.register(dto.name);
