@@ -166,6 +166,8 @@ Javob kelmay internet uzilsa, **o'zingiz qayta yubormang**: so'rov serverga yetg
 
 `mondi-hall.html` — saytdagi 3D zalning o'zi, bitta faylda (607 KB). Uni `app/src/main/assets/` ga qo'ying va `WebView` da oching. **Internetsiz ham ishlaydi**, tashqi manzilga murojaat qilmaydi. Zal ma'lumotini ilova beradi, shuning uchun panelda zal o'zgarsa faylni almashtirish kerak emas.
 
+> **2026-12-29: `mondi-hall.html` yangilandi.** 2.6.2 dagi fayl planshetda sekin edi (aylantirganda ~11–15 kadr/s). Yangisi tinch turganda umuman chizmaydi, aylantirganda yengilroq, sekin qurilmada aniqlikni o'zi pasaytiradi. Buyruqlar va hodisalar **o'zgarmagan**: `assets` dagi faylni almashtirish kifoya. Keyingi versiya: `versionCode` 13 yoki undan katta.
+
 ### 4.1. Ulash (Compose)
 
 ```kotlin
