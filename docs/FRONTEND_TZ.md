@@ -951,6 +951,17 @@ Bronda yozilgan son (`guests`) va haqiqatda kelgan odam soni (`guests_came`) alo
 
 `guests_came` — 1 dan 50 gacha, sanalmagan bo'lsa `null`. Mijozning o'ziga berilmaydi.
 
+### Stolda qancha o'tirgani (panelda tayyor)
+
+`GET /reservations`, `POST /reservations/staff` va `PATCH /reservations/{id}` javobida:
+
+- `seated_at` — mehmon o'tirgan aniq payt («O'tirdi», «Keldi» yoki planshetdagi «O'tirdim»);
+- `left_at` — stol bo'shatilgan payt (`completed`).
+
+Server o'zi yozadi, so'rovda yuborilmaydi. Vaqtni bron vaqtidan (`reserved_at`) hisoblamang. `null` — «O'tirgan vaqti aniq emas» (2026-12-30 gacha bo'lgan yozuvlar). Mijozning o'ziga berilmaydi.
+
+`GET /staff/orders/analytics/guests` javobida `stay`: `average_minutes` (hali yo'q bo'lsa `null`), `counted`, `skipped` (5 daqiqadan kam yoki 6 soatdan ko'p, o'rtachaga kirmaydi), `unknown` (vaqti yozilmagan), `tables: [{ table_id, label, hall_name, parties, average_minutes }]`.
+
 ### Kim band qilgan
 
 `GET /reservations`, `POST /reservations/staff` va `PATCH /reservations/{id}` javobidagi har bir bronda:

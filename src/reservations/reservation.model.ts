@@ -92,6 +92,13 @@ export class Reservation extends Model<Reservation, Record<string, unknown>> {
   @Column({ type: DataType.JSONB, allowNull: true })
   seated_by: StaffStamp | null;
 
+  /** Mehmon stolga o'tirgan va ketgan (stol bo'shatilgan) aniq vaqt. null — yozib olinmagan. */
+  @Column({ type: DataType.DATE, allowNull: true })
+  seated_at: Date | null;
+
+  @Column({ type: DataType.DATE, allowNull: true })
+  left_at: Date | null;
+
   /** Oldindan buyurtma qilingan taomlar (orders.id). */
   @Column({ type: DataType.INTEGER, allowNull: true })
   order_id: number | null;

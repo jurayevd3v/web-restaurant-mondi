@@ -68,6 +68,12 @@ const GUEST_COLUMNS = `
   COUNT(*) FILTER (WHERE r."status" = 'no_show') AS "no_show",
   COUNT(*) FILTER (WHERE ${CAME} AND r."guests_came" IS NULL) AS "estimated"`;
 
+/** O'tirish vaqti (daqiqa). Undan qisqasi — xato bosilgan, uzuni — bo'shatish unutilgan: o'rtachaga kirmaydi. */
+const STAY_MIN = 5;
+const STAY_MAX = 6 * 60;
+const STAY = `(EXTRACT(EPOCH FROM r."left_at" - r."seated_at") / 60)`;
+const STAY_OK = `(r."status" = 'completed' AND ${STAY} BETWEEN ${STAY_MIN} AND ${STAY_MAX})`;
+
 const numbers = <T extends object>(row: T) =>
   Object.fromEntries(
     Object.entries(row).map(([k, v]) => [k, Number(v)]),
@@ -245,7 +251,7 @@ export class CustomerReportsService {
       from: new Date(2 * p.from.getTime() - p.to.getTime()),
       to: p.from,
     };
-    const [totals, previous, daily, hours] = await Promise.all([
+    const [totals, previous, daily, hours, stay] = await Promise.all([
       this.guestTotals(p),
       this.guestTotals(before),
       this.select<GuestTotals & Record<string, string>>(
@@ -278,6 +284,7 @@ export class CustomerReportsService {
           WHERE ${CAME} AND r."reserved_at" >= :from AND r."reserved_at" < :to GROUP BY 1`,
         { ...p },
       ),
+      this.stay(p),
     ]);
     const days = daily.map(({ date, ...r }) => ({
       date,
@@ -308,6 +315,48 @@ export class CustomerReportsService {
           guests: Number(r?.guests ?? 0),
         };
       }),
+      stay,
+    };
+  }
+
+  /** Mehmonlar stolda o'rtacha qancha o'tirgani: umumiy va har bir stol bo'yicha. */
+  private async stay(p: Period) {
+    const range = `r."reserved_at" >= :from AND r."reserved_at" < :to`;
+    const [[total], tables] = await Promise.all([
+      this.select<
+        Record<'average' | 'counted' | 'skipped' | 'unknown', string>
+      >(
+        `SELECT ROUND(AVG(${STAY}) FILTER (WHERE ${STAY_OK})) AS "average",
+                COUNT(*) FILTER (WHERE ${STAY_OK}) AS "counted",
+                COUNT(*) FILTER (WHERE NOT ${STAY_OK}) AS "skipped",
+                COUNT(*) FILTER (WHERE ${STAY} IS NULL) AS "unknown"
+           FROM "reservations" r WHERE r."status" = 'completed' AND ${range}`,
+        { ...p },
+      ),
+      this.select<Record<string, string>>(
+        `SELECT i."id" AS "table_id", i."label", h."name" AS "hall_name",
+                COUNT(*) AS "parties", ROUND(AVG(${STAY})) AS "average"
+           FROM "reservations" r
+           JOIN "hall_items" i ON i."id" = r."table_id"
+           JOIN "halls" h ON h."id" = i."hall_id"
+          WHERE ${STAY_OK} AND ${range}
+          GROUP BY i."id", i."label", h."name"
+          ORDER BY AVG(${STAY}) DESC, i."id"`,
+        { ...p },
+      ),
+    ]);
+    return {
+      average_minutes: total.average === null ? null : Number(total.average),
+      counted: Number(total.counted),
+      skipped: Number(total.skipped),
+      unknown: Number(total.unknown),
+      tables: tables.map((r) => ({
+        table_id: Number(r.table_id),
+        label: r.label,
+        hall_name: r.hall_name,
+        parties: Number(r.parties),
+        average_minutes: Number(r.average),
+      })),
     };
   }
 

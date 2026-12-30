@@ -260,16 +260,24 @@ export class ReservationsService {
    * `source` — `site` yoki `staff`. Xodim ma'lumotlari mijozga berilmaydi.
    */
   view(r: Reservation, forCustomer = false) {
-    const { table, staff_note, created_by, seated_by, guests_came, ...rest } =
-      r.toJSON() as unknown as Record<string, unknown> & {
-        table?: {
-          id: number;
-          label: string;
-          seats: number;
-          hall_id: number;
-          hall?: { name: string };
-        } | null;
-      };
+    const {
+      table,
+      staff_note,
+      created_by,
+      seated_by,
+      guests_came,
+      seated_at,
+      left_at,
+      ...rest
+    } = r.toJSON() as unknown as Record<string, unknown> & {
+      table?: {
+        id: number;
+        label: string;
+        seats: number;
+        hall_id: number;
+        hall?: { name: string };
+      } | null;
+    };
     return {
       ...rest,
       ...(forCustomer
@@ -280,6 +288,8 @@ export class ReservationsService {
             created_by: created_by ?? null,
             seated_by: seated_by ?? null,
             guests_came: guests_came ?? null,
+            seated_at: seated_at ?? null,
+            left_at: left_at ?? null,
           }),
       table:
         r.table_id && table
@@ -457,6 +467,7 @@ export class ReservationsService {
           status: ReservationStatus.SEATED,
           created_by: by,
           seated_by: by,
+          seated_at: now,
           table_id: table.id,
           table_label: this.tableLabel(hall, table),
         },
@@ -547,7 +558,11 @@ export class ReservationsService {
           error: 'TooLate',
         });
       return row.update(
-        { status: ReservationStatus.CANCELLED, guests_came: null },
+        {
+          status: ReservationStatus.CANCELLED,
+          guests_came: null,
+          seated_at: null,
+        },
         { transaction: t },
       );
     });
@@ -594,6 +609,7 @@ export class ReservationsService {
           staff_note: dto.staff_note?.trim() || null,
           created_by: staff,
           seated_by: dto.reserved_at ? null : staff,
+          seated_at: dto.reserved_at ? null : now,
           table_id: table.id,
           table_label: this.tableLabel(hall, table),
         },
@@ -737,6 +753,20 @@ export class ReservationsService {
     } else if (!came && r.guests_came !== null) {
       // «Keldi» xato bosilgan ekan: son ham bekor bo'ladi
       changes.guests_came = null;
+    }
+    if (seating) {
+      // «Bo'shatish» xato bosilib qaytarilsa, vaqt birinchi o'tirgandan davom etadi
+      if (r.status !== ReservationStatus.COMPLETED)
+        changes.seated_at = new Date();
+      changes.left_at = null;
+    } else if (!came) {
+      changes.seated_at = null;
+      changes.left_at = null;
+    } else if (
+      status === ReservationStatus.COMPLETED &&
+      r.status === ReservationStatus.SEATED
+    ) {
+      changes.left_at = new Date();
     }
     await r.update(changes, { transaction: t });
     return r;
